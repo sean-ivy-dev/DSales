@@ -37,6 +37,8 @@ class SchoolListFilterIntegrationTest extends IntegrationTestSupport {
         create("LF2" + SFX, "서초중앙중", "강남 하람도서", "학교", "B2B");
         // ‼️구분·채널이 비어 있는 행 — 담당자가 채워야 하는 대상
         create("LF3" + SFX, "강남미입력고", "강남 하람도서", null, null);
+        // ★거래처구분은 있는데 판매채널만 빈 행 — 「미입력만」 이 무엇을 보는지 가르는 행
+        create("LF4" + SFX, "채널만빈고", "강남 하람도서", "학교", null);
     }
 
     private void create(String code, String name, String partner, String cat, String channel) {
@@ -68,7 +70,7 @@ class SchoolListFilterIntegrationTest extends IntegrationTestSupport {
     void 거래처_전용_검색() {
         // 거래처코드로 좁히면 이 거래처의 학교 3곳만
         assertThat(codes("")).containsExactlyInAnyOrder(
-                "LF1" + SFX, "LF2" + SFX, "LF3" + SFX);
+                "LF1" + SFX, "LF2" + SFX, "LF3" + SFX, "LF4" + SFX);
 
         // ‼️두 칸은 역할이 다르다 — 거래처 칸은 **학교명을 안 본다**.
         //   학교명에 「강남」 이 든 행이 있어도 거래처 칸에 「강남」 을 넣어 걸리는 것은
@@ -90,13 +92,27 @@ class SchoolListFilterIntegrationTest extends IntegrationTestSupport {
     void 미분류는_빈채널() {
         assertThat(codes("&salesChannel=미분류"))
                 .as("‼️규칙이 갈리면 같은 화면에서 채널 고르는 법이 둘이 된다")
-                .containsExactly("LF3" + SFX);
+                .containsExactlyInAnyOrder("LF3" + SFX, "LF4" + SFX);
     }
 
+    /**
+     * ‼️<b>거래처구분은 조건으로 쓸 수 없다</b> — 운영 실측에서 <b>5,031행 전부 비어 있다</b>.
+     *
+     * <p>처음엔 「거래처구분 또는 판매채널이 빈 행」 을 `blankOnly` 로 만들었는데
+     * 시험에서 <b>5,031건 = 전체</b>가 나왔다. 미입력만 보려고 누른 담당자에게 전부를
+     * 보여주면 거르는 뜻이 없다. 그래서 <b>판매채널 하나로만</b> 본다.
+     *
+     * <p>★이것이 발주처 2026-11-27 요청 ③「거래처 구분과 판매채널을 하나로 통일」 의
+     * 근거다 — 두 칸이 아니라 <b>애초에 한 칸만 쓰이고 있다.</b>
+     */
     @Test
-    @DisplayName("★★blankOnly = 거래처구분 또는 판매채널이 빈 행만(수기 입력 대상)")
-    void 미입력만_모아보기() {
-        assertThat(codes("&blankOnly=true")).containsExactly("LF3" + SFX);
-        assertThat(codes("&blankOnly=false")).hasSize(3);
+    @DisplayName("★★「미입력만」 은 **판매채널만** 본다 — 거래처구분은 거르는 조건이 아니다")
+    void 미입력만은_판매채널만_본다() {
+        // LF4 는 거래처구분이 「학교」 로 차 있지만 판매채널이 비어 있다 → 걸려야 한다
+        assertThat(codes("&salesChannel=미분류"))
+                .as("‼️거래처구분을 조건에 섞으면 운영에서 전체가 나온다(5,031행 전부 빈 값)")
+                .contains("LF4" + SFX);
+        // 둘 다 차 있는 행은 안 걸린다
+        assertThat(codes("&salesChannel=미분류")).doesNotContain("LF1" + SFX);
     }
 }

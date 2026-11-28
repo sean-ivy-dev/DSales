@@ -57,7 +57,7 @@ public class SchoolService {
     }
 
     public PageResponse<SchoolResponse> findAll(String keyword, SchoolType schoolType, Pageable pageable) {
-        return findAll(keyword, schoolType, null, null, false, pageable);
+        return findAll(keyword, schoolType, null, null, pageable);
     }
 
     /**
@@ -66,9 +66,20 @@ public class SchoolService {
      * <p>키워드는 학교코드·학교명에 더해 <b>거래처코드·거래처명까지</b> 훑는다.
      * 엑셀엔 거래처코드 컬럼을 내려주면서 그 값으로는 검색이 안 되던 것을 맞춘 것이다.
      */
+    /**
+     * ‼️<b>「미입력만 보기」 는 판매채널 하나로만 본다</b>(`salesChannel=미분류`).
+     *
+     * <p>처음엔 「거래처구분 또는 판매채널이 빈 행」 으로 만들었는데, 운영 실측에서
+     * <b>거래처구분(`clientCategory`) 이 5,031행 전부 비어 있었다</b> — 그래서 그 조건을
+     * 넣으면 <b>「미입력만」 이 전체를 낸다</b>(시험 실측 2026-11-28: 5,031건).
+     * 담당자가 미입력만 보려고 눌렀는데 전부 나오면 거르는 뜻이 없다.
+     *
+     * <p>★이것이 발주처 2026-11-27 요청 ③<b>「거래처 구분과 판매채널을 판매채널 기준으로
+     * 하나로 통일」</b> 의 근거이기도 하다 — 두 칸이 아니라 <b>애초에 한 칸만 쓰이고 있다</b>.
+     */
     public PageResponse<SchoolResponse> findAll(String keyword, SchoolType schoolType,
                                                 String partnerKeyword, String salesChannel,
-                                                boolean blankOnly, Pageable pageable) {
+                                                Pageable pageable) {
         String kw = com.daesung.sales.common.query.Keywords.norm(keyword);
         String pk = com.daesung.sales.common.query.Keywords.norm(partnerKeyword);
         String ch = (salesChannel == null || salesChannel.isBlank()) ? null : salesChannel.trim();
@@ -81,7 +92,7 @@ public class SchoolService {
         }
         Page<School> page = schoolRepository.search(
                 (kw == null) ? null : "%" + kw + "%", schoolType,
-                (pk == null) ? null : "%" + pk + "%", ch, blankChannel, blankOnly, pageable);
+                (pk == null) ? null : "%" + pk + "%", ch, blankChannel, pageable);
         return PageResponse.of(page.map(SchoolResponse::from));
     }
 

@@ -53,12 +53,14 @@ public class SchoolController {
                     그 요청의 이유다 — `keyword` 는 넓게 훑는 통검색이라 그대로 두고,
                     **거래처만 좁히는 칸을 따로** 두었다.
 
-                    ‼️**`blankOnly=true` 는 「입력이 필요한 행만」**이다 —
-                    거래처구분(`clientCategory`) **또는** 판매채널(`salesChannel`) 이 빈 행.
-                    기존 프로그램이 「거래처 구분」 에서 빈 값을 골라 미입력 행만 모아
-                    수기로 채우던 그 조작을 대신한다.
-                    ★**학교/학원 구분은 이 조건에 넣지 않았다** — 기본값이 SCHOOL 이라
-                    빈 행이 아예 없어서 조건에 넣으면 아무 효과가 없다.""")
+                    ‼️**「미입력만 보기」 는 `salesChannel=미분류` 다.** 기존 프로그램이
+                    「거래처 구분」 에 빈 값을 골라 미입력 행만 모아 수기로 채우던 조작이
+                    이것이다.
+
+                    ★따로 `blankOnly` 를 두지 않는다 — 운영 실측에서 **거래처구분
+                    (`clientCategory`) 이 5,031행 전부 비어 있어** 그 조건을 넣으면
+                    「미입력만」 이 **전체를 낸다**(시험 실측 2026-11-28). 학교/학원 구분도
+                    기본값이 SCHOOL 이라 빈 행이 없다. 결국 **판매채널 하나만 실제로 쓰인다.**""")
     @GetMapping
     public ApiResponse<PageResponse<SchoolResponse>> list(
             @Parameter(description = "검색어 — 학교코드·학교명·거래처코드·거래처명 부분일치")
@@ -72,11 +74,9 @@ public class SchoolController {
                     + "★**`미분류` 를 주면 채널이 비어 있는 학교만** — 매출 조회의 salesChannels 와 같은 규칙. "
                     + "고를 값 목록은 GET /masters/schools/sales-channels", example = "특약점")
             @RequestParam(required = false) String salesChannel,
-            @Parameter(description = "true = 거래처구분 또는 판매채널이 **비어 있는 행만**(수기 입력 대상)")
-            @RequestParam(required = false, defaultValue = "false") boolean blankOnly,
             @ParameterObject PageRequestDto pageReq) {
         return ApiResponse.success(schoolService.findAll(
-                keyword, schoolType, partnerKeyword, salesChannel, blankOnly, pageReq.toPageable()));
+                keyword, schoolType, partnerKeyword, salesChannel, pageReq.toPageable()));
     }
 
     @Operation(summary = "학교 목록 엑셀 다운로드", description = "35p 컬럼(거래처코드·도시·지역·거래처명·학교코드·학교명·학교Y/N·구분·메모).")

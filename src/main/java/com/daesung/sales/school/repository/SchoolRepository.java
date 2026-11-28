@@ -83,16 +83,12 @@ public interface SchoolRepository extends JpaRepository<School, Long> {
                and (:salesChannel is null or s.salesChannel = :salesChannel)
                and (:blankChannel = false
                     or s.salesChannel is null or s.salesChannel = '')
-               and (:blankOnly = false
-                    or s.clientCategory is null or s.clientCategory = ''
-                    or s.salesChannel is null or s.salesChannel = '')
             """)
     Page<School> search(@Param("kw") String kw,
                         @Param("schoolType") SchoolType schoolType,
                         @Param("partnerKw") String partnerKw,
                         @Param("salesChannel") String salesChannel,
                         @Param("blankChannel") boolean blankChannel,
-                        @Param("blankOnly") boolean blankOnly,
                         Pageable pageable);
 
     Page<School> findBySchoolCodeContainingIgnoreCaseOrSchoolNameContainingIgnoreCase(
