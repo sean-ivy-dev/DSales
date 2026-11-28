@@ -15,8 +15,10 @@ import com.daesung.sales.school.entity.School;
 import com.daesung.sales.school.entity.SchoolType;
 import com.daesung.sales.school.entity.SchoolSource;
 import com.daesung.sales.school.repository.SchoolRepository;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
@@ -223,6 +225,17 @@ public class SchoolService {
         int missingPartnerInfo = 0;
         Set<String> incoming = new HashSet<>();
 
+        // ‼️**한 번에 읽어 맵으로 둔다.** 예전엔 행마다 `findByCustCodeAndSchoolCode` 를 불러
+        //   **4,933번 따로 조회**했고, 그래서 이 경로가 **33초**였다(시험 실측 2026-11-28).
+        //   화면·중간 장비의 응답 대기 한도(보통 30초)를 넘겨 담당자에게는
+        //   「서버에 연결하지 못했습니다」로 보였다 — 서버는 끝까지 돌아 **반영은 됐는데**
+        //   화면만 실패로 보여, 다시 누를 때마다 4,900행을 또 썼다(발주처 지적 2026-11-27).
+        //   ★학교는 5,000행 남짓이라 한 번에 들고 있어도 된다.
+        Map<String, School> existing = new HashMap<>();
+        for (School s : schoolRepository.findAll()) {
+            existing.putIfAbsent(key(s.getCustCode(), s.getSchoolCode()), s);
+        }
+
         for (SchoolRefRow row : rows) {
             String custCode = (row.custCode() == null) ? "" : row.custCode();
             incoming.add(key(custCode, row.schoolCode()));
@@ -230,7 +243,7 @@ public class SchoolService {
                 missingPartnerInfo++;   // DSRE2 고아 매핑 — 버리지 않고 건수만 드러낸다
             }
 
-            School school = schoolRepository.findByCustCodeAndSchoolCode(custCode, row.schoolCode()).orElse(null);
+            School school = existing.get(key(custCode, row.schoolCode()));
             if (school == null) {
                 School created = School.create(row.schoolCode(), custCode, row.custName(), row.city(), row.region(),
                         // 판매채널은 DSRE가 주지 않는 수기 필드다 — 동기화로 덮지 않는다.
@@ -238,6 +251,7 @@ public class SchoolService {
                 // 담당 특약점(매출코드)도 DSRE2가 준다 — 레거시 학교관리.vb:86과 같다.
                 created.applyDsrePartnerCodes(row.machulCode(), row.partnerLabel());
                 schoolRepository.save(created);
+                existing.put(key(custCode, row.schoolCode()), created);   // 같은 키가 또 와도 다시 안 만든다
                 added++;
             } else {
                 // 수기 필드(거래처구분·학교/학원구분·메모)는 건드리지 않는다.
@@ -257,7 +271,8 @@ public class SchoolService {
                 deactivated++;
             }
         }
-        int keptManual = schoolRepository.findBySource(SchoolSource.MANUAL).size();
+        // 건수만 필요하다 — 4,860행을 엔티티로 읽지 않는다.
+        int keptManual = (int) schoolRepository.countBySource(SchoolSource.MANUAL);
 
         return new SchoolSyncResult(rows.size(), added, updated, deactivated, keptManual, missingPartnerInfo);
     }

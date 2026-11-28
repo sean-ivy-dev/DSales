@@ -156,4 +156,12 @@ public interface SchoolRepository extends JpaRepository<School, Long> {
     List<com.daesung.sales.sale.dto.SchoolAttendanceAgg> attendanceSchools(
             @Param("isSchool") Boolean isSchool,
             @Param("custCode") String custCode);
+
+    /**
+     * 출처별 <b>건수만</b> — 동기화 결과의 「수기 유지」 숫자에 쓴다.
+     *
+     * <p>‼️예전엔 {@code findBySource(MANUAL).size()} 였다. 4,860행을 <b>엔티티로 다 읽어</b>
+     * 개수만 쓰고 버렸다.
+     */
+    long countBySource(SchoolSource source);
 }

@@ -143,4 +143,25 @@ class SchoolSyncIntegrationTest extends IntegrationTestSupport {
         assertThat(r.added()).as("거래처가 다르면 별개 행으로 생성").isEqualTo(2);
         assertThat(find("S004", "10005").getId()).isNotEqualTo(find("S005", "10005").getId());
     }
+
+    /**
+     * ‼️<b>같은 묶음에 같은 키가 두 번 와도 행이 하나만 생긴다</b>.
+     *
+     * <p>동기화가 행마다 DB 를 조회하던 것을 <b>한 번에 읽어 맵으로</b> 바꾸면서
+     * (4,933번 조회 → 1번. 그래서 <b>33초</b>가 걸렸고 화면이 「서버에 연결하지 못했습니다」로
+     * 끊겼다 — 발주처 지적 2026-11-27), <b>새로 만든 행을 맵에 다시 넣지 않으면</b>
+     * 같은 키가 또 왔을 때 <b>두 번 만들어진다.</b> 그 자리를 못박는다.
+     */
+    @Test
+    @DisplayName("★★한 묶음에 같은 키가 두 번 와도 **행은 하나** — 맵으로 바꾸며 생길 수 있던 구멍")
+    void 같은키가_두번_와도_하나() {
+        String cust = "A10A151";
+        var row = rowWithMachul("S950", "95001", cust);
+        schoolService.merge(java.util.List.of(row, row));
+
+        long n = schoolRepository.findAll().stream()
+                .filter(x -> "95001".equals(x.getSchoolCode()))
+                .count();
+        assertThat(n).as("‼️같은 키로 두 행이 생기면 거래처 하위 학교가 두 번 보인다").isEqualTo(1L);
+    }
 }
