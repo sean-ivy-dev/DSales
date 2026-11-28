@@ -56,16 +56,32 @@ public class SchoolService {
         return findAll(keyword, null, pageable);
     }
 
+    public PageResponse<SchoolResponse> findAll(String keyword, SchoolType schoolType, Pageable pageable) {
+        return findAll(keyword, schoolType, null, null, false, pageable);
+    }
+
     /**
      * 목록 — 키워드 + 학교/학원 구분.
      *
      * <p>키워드는 학교코드·학교명에 더해 <b>거래처코드·거래처명까지</b> 훑는다.
      * 엑셀엔 거래처코드 컬럼을 내려주면서 그 값으로는 검색이 안 되던 것을 맞춘 것이다.
      */
-    public PageResponse<SchoolResponse> findAll(String keyword, SchoolType schoolType, Pageable pageable) {
+    public PageResponse<SchoolResponse> findAll(String keyword, SchoolType schoolType,
+                                                String partnerKeyword, String salesChannel,
+                                                boolean blankOnly, Pageable pageable) {
         String kw = com.daesung.sales.common.query.Keywords.norm(keyword);
+        String pk = com.daesung.sales.common.query.Keywords.norm(partnerKeyword);
+        String ch = (salesChannel == null || salesChannel.isBlank()) ? null : salesChannel.trim();
+        // ★「미분류」 = 판매채널이 비어 있는 학교. 매출 조회의 `salesChannels` 가 쓰는 규칙과
+        //   **같은 말**을 쓴다(레거시 화면도 목록 앞에 < 미분류 > 를 붙인다). 규칙을 두 개 두면
+        //   같은 화면에서 채널을 고르는 방법이 둘이 된다.
+        boolean blankChannel = "미분류".equals(ch);
+        if (blankChannel) {
+            ch = null;
+        }
         Page<School> page = schoolRepository.search(
-                (kw == null) ? null : "%" + kw + "%", schoolType, pageable);
+                (kw == null) ? null : "%" + kw + "%", schoolType,
+                (pk == null) ? null : "%" + pk + "%", ch, blankChannel, blankOnly, pageable);
         return PageResponse.of(page.map(SchoolResponse::from));
     }
 

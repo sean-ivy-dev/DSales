@@ -78,9 +78,21 @@ public interface SchoolRepository extends JpaRepository<School, Long> {
                     or lower(s.schoolCode) like :kw or lower(s.schoolName) like :kw
                     or lower(s.custCode) like :kw or lower(s.custName) like :kw)
                and (:schoolType is null or s.schoolType = :schoolType)
+               and (:partnerKw is null
+                    or lower(s.custCode) like :partnerKw or lower(s.custName) like :partnerKw)
+               and (:salesChannel is null or s.salesChannel = :salesChannel)
+               and (:blankChannel = false
+                    or s.salesChannel is null or s.salesChannel = '')
+               and (:blankOnly = false
+                    or s.clientCategory is null or s.clientCategory = ''
+                    or s.salesChannel is null or s.salesChannel = '')
             """)
     Page<School> search(@Param("kw") String kw,
                         @Param("schoolType") SchoolType schoolType,
+                        @Param("partnerKw") String partnerKw,
+                        @Param("salesChannel") String salesChannel,
+                        @Param("blankChannel") boolean blankChannel,
+                        @Param("blankOnly") boolean blankOnly,
                         Pageable pageable);
 
     Page<School> findBySchoolCodeContainingIgnoreCaseOrSchoolNameContainingIgnoreCase(

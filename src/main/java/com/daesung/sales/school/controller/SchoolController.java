@@ -41,20 +41,42 @@ public class SchoolController {
 
     @Operation(summary = "학교 목록 조회",
             description = """
-                    키워드·학교/학원 구분으로 검색. 페이징·정렬 지원.
+                    키워드·학교/학원 구분·**거래처 검색·판매채널·미입력만**으로 검색. 페이징·정렬 지원.
 
                     · **키워드는 학교코드·학교명에 더해 거래처코드·거래처명까지** 훑는다.
                       예전엔 학교 쪽만 봐서, 엑셀엔 거래처코드 컬럼을 내려주면서
                       그 값으로 검색하면 0건이었다.
-                    · `schoolType`으로 학교/학원을 가른다. 미지정이면 전체다.""")
+                    · `schoolType`으로 학교/학원을 가른다. 미지정이면 전체다.
+
+                    ★**`partnerKeyword`·`salesChannel`·`blankOnly` 는 발주처 요청(2026-11-27)이다.**
+                    「검색란에 강남을 넣으면 학교명·거래처명이 뒤섞여 나와 구분별로 볼 수 없다」가
+                    그 요청의 이유다 — `keyword` 는 넓게 훑는 통검색이라 그대로 두고,
+                    **거래처만 좁히는 칸을 따로** 두었다.
+
+                    ‼️**`blankOnly=true` 는 「입력이 필요한 행만」**이다 —
+                    거래처구분(`clientCategory`) **또는** 판매채널(`salesChannel`) 이 빈 행.
+                    기존 프로그램이 「거래처 구분」 에서 빈 값을 골라 미입력 행만 모아
+                    수기로 채우던 그 조작을 대신한다.
+                    ★**학교/학원 구분은 이 조건에 넣지 않았다** — 기본값이 SCHOOL 이라
+                    빈 행이 아예 없어서 조건에 넣으면 아무 효과가 없다.""")
     @GetMapping
     public ApiResponse<PageResponse<SchoolResponse>> list(
             @Parameter(description = "검색어 — 학교코드·학교명·거래처코드·거래처명 부분일치")
             @RequestParam(required = false) String keyword,
             @Parameter(description = "학교/학원 구분 SCHOOL/HAKWON. 미지정=전체")
             @RequestParam(required = false) com.daesung.sales.school.entity.SchoolType schoolType,
+            @Parameter(description = "거래처 전용 검색 — 거래처코드·거래처명만 부분일치. "
+                    + "키워드와 함께 주면 둘 다 만족하는 행만 나온다")
+            @RequestParam(required = false) String partnerKeyword,
+            @Parameter(description = "판매채널 정확일치(특약점·B2B·기타·대성학원 등). "
+                    + "★**`미분류` 를 주면 채널이 비어 있는 학교만** — 매출 조회의 salesChannels 와 같은 규칙. "
+                    + "고를 값 목록은 GET /masters/schools/sales-channels", example = "특약점")
+            @RequestParam(required = false) String salesChannel,
+            @Parameter(description = "true = 거래처구분 또는 판매채널이 **비어 있는 행만**(수기 입력 대상)")
+            @RequestParam(required = false, defaultValue = "false") boolean blankOnly,
             @ParameterObject PageRequestDto pageReq) {
-        return ApiResponse.success(schoolService.findAll(keyword, schoolType, pageReq.toPageable()));
+        return ApiResponse.success(schoolService.findAll(
+                keyword, schoolType, partnerKeyword, salesChannel, blankOnly, pageReq.toPageable()));
     }
 
     @Operation(summary = "학교 목록 엑셀 다운로드", description = "35p 컬럼(거래처코드·도시·지역·거래처명·학교코드·학교명·학교Y/N·구분·메모).")
