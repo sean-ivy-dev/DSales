@@ -1496,13 +1496,46 @@ public class JdbcDsreGateway implements DsreGateway {
         return dsreJdbcTemplate.query(SQL_BRANCHES_KEYWORD, mapper, like, like, like, like);
     }
 
-    /** ‼️학교·학원이 별도 테이블이라 MGR_GN 으로 갈라 조인한다(레거시 readSchoolRefs 와 같은 방식). */
+    /**
+     * ‼️학교·학원이 별도 테이블이라 MGR_GN 으로 갈라 조인한다(레거시 readSchoolRefs 와 같은 방식).
+     *
+     * <p><b>★거래처 하나에 DSRE 지사코드가 여럿일 수 있다 — 그 묶음 전체를 본다.</b>
+     * DSRE `tbl_cust_info.MACHUL_CD` 가 <b>우리 거래처코드</b>를 들고 있고, 같은 MACHUL_CD 를
+     * 가리키는 CUST_CD 가 여러 개인 거래처가 운영에 실재한다. 예: <b>E10A122 ㈜대성학력개발연구소</b>
+     * → `99991`(학교 6곳) + `99700`(디랩 13곳) = <b>19곳</b>. 레거시 거래처별 조회도 19곳을 보여준다.
+     *
+     * <p>‼️<b>예전엔 코드 하나만 보고 13곳만 냈다</b> — 화면이 넘기는 값이 대표 DSRE 코드
+     * (가장 작은 값 `99700`) 하나뿐이라, 주문 등록에서 「대성학력개발연구소(99991)」 를 고를 수가
+     * 없었다(발주처 지적 2026-11-27, 12/1 샘플 출고 등록이 막혀 있었다).
+     *
+     * <p>★<b>매출코드(E10A122)·DSRE 지사코드(99700·99991) 어느 쪽을 넘겨도 같은 19곳</b>이 나온다.
+     * 주문 조회·주문 등록·레거시의 기준을 하나로 맞추기 위해서다.
+     *
+     * <p>‼️MACHUL_CD 가 비어 있는 지사는 묶을 근거가 없으므로 <b>그 코드 하나만</b> 본다
+     * (마지막 `OR r.CUST_CD = ?`). 예전 동작 그대로라 안전하다.
+     *
+     * <p>‼️<b>거래만료 지사는 묶지 않는다</b>(`END_GUBUN='Y'`). 레거시 트리도 「거래중」과
+     * 「거래만료」를 따로 보여준다. 안 거르면 예컨대 매출코드 `A30D201` 에서
+     * `[만료]대성교재` 23곳이 거래중 목록에 섞여 들어온다.
+     * 다만 <b>담당자가 만료 지사를 직접 고르면 그 지사 학교는 그대로 나온다</b>
+     * (마지막 `OR r.CUST_CD = ?` 가 자기 자신은 항상 포함한다).
+     *
+     * <p>★같은 학교가 두 지사에 걸쳐 있으면 줄이 두 번 나오므로 <b>DISTINCT</b> 로 묶는다.
+     */
     private static final String SQL_BRANCH_SCHOOLS = """
-            SELECT r.MGR_CD, r.MGR_GN, COALESCE(s.SCH_NM, h.HAK_NM) NM
+            SELECT DISTINCT r.MGR_CD, r.MGR_GN, COALESCE(s.SCH_NM, h.HAK_NM) NM
               FROM tbl_cust_ref r
               LEFT JOIN tbl_school_info s ON r.MGR_GN = 'S' AND s.MGR_CD = r.MGR_CD
               LEFT JOIN tbl_hakwon_info h ON r.MGR_GN = 'A' AND h.MGR_CD = r.MGR_CD
-             WHERE r.CUST_CD = ?
+             WHERE r.CUST_CD IN (
+                     SELECT c2.CUST_CD
+                       FROM tbl_cust_info c2
+                      WHERE c2.MACHUL_CD IS NOT NULL AND c2.MACHUL_CD <> ''
+                        AND COALESCE(c2.END_GUBUN, '') <> 'Y'
+                        AND c2.MACHUL_CD = (SELECT MAX(c3.MACHUL_CD)
+                                              FROM tbl_cust_info c3
+                                             WHERE c3.CUST_CD = ? OR c3.MACHUL_CD = ?))
+                OR r.CUST_CD = ?
              ORDER BY NM
             """;
 
@@ -1510,7 +1543,8 @@ public class JdbcDsreGateway implements DsreGateway {
     public List<BranchSchoolRow> listBranchSchools(String custCode) {
         return dsreJdbcTemplate.query(SQL_BRANCH_SCHOOLS, (rs, i) -> new BranchSchoolRow(
                 trim(rs.getString("MGR_CD")), rs.getString("NM"),
-                !"A".equalsIgnoreCase(trim(rs.getString("MGR_GN")))), custCode);
+                !"A".equalsIgnoreCase(trim(rs.getString("MGR_GN")))),
+                custCode, custCode, custCode);
     }
 
     private static final String SQL_ORDER_DETAIL = """
