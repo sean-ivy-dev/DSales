@@ -299,9 +299,11 @@ public class SchoolService {
             }
         }
         // 건수만 필요하다 — 4,860행을 엔티티로 읽지 않는다.
-        int keptManual = (int) schoolRepository.countBySource(SchoolSource.MANUAL);
+        // ‼️이 수는 「이번에 안 건드린 행」이 아니라 **출처가 전용인 행의 전체 개수**다.
+        //   위 루프가 출처를 보지 않고 갱신하므로 updated 와 겹친다(SchoolSyncResult 주석 참고).
+        int manualRows = (int) schoolRepository.countBySource(SchoolSource.MANUAL);
 
-        return new SchoolSyncResult(rows.size(), added, updated, deactivated, keptManual, missingPartnerInfo);
+        return new SchoolSyncResult(rows.size(), added, updated, deactivated, manualRows, missingPartnerInfo);
     }
 
     private static String key(String custCode, String schoolCode) {
