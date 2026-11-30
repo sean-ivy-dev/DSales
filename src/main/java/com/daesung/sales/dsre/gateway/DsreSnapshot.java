@@ -62,8 +62,15 @@ public record DsreSnapshot(
                 example = "3344124")
         long materialRows,
 
-        @Schema(description = "사본에 든 신청 건수. `materialRows` 와 같은 어림수다",
-                example = "80617")
+        @Schema(description = """
+                사본에 든 신청 건수 — ★**정확히 센 값**이다(`COUNT(*)`).
+                위 `materialRows` 와 달리 어림수가 아니다.
+
+                ‼️**갱신 결과 보고에 들어가는 숫자**라 어림수면 쓸 수 없다 —
+                PM 지적 2026-11-30: 보고한 **80,629** 와 이 값 **79,791** 이 달랐다.
+                같은 표인데 하나는 센 값, 하나는 DB 통계값이었다.
+                8만 행이라 세도 빨라 이 칸만 정확히 센다.""",
+                example = "80629")
         long requestRows,
 
         @Schema(description = """

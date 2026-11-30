@@ -550,6 +550,18 @@ public class JdbcDsreGateway implements DsreGateway {
      * "갱신이 통째로 실패해 0인가"뿐이라 어림수로 충분하다. 자료의 끝({@code dataAsOf})은
      * 달라는 때만 따로 구한다.
      */
+    /**
+     * 사본 상태 한 줄. <b>빠른 길과 정확한 길을 섞는다.</b>
+     *
+     * <p>★<b>신청 건수는 정확히 센다</b>({@code COUNT(*)}). 8만 행이라 세도 빠르고,
+     * 이 값이 <b>갱신 결과 보고에 들어가는 숫자</b>라 어림수면 쓸 수 없다 —
+     * PM 지적 2026-11-30: 보고한 80,629 와 화면의 79,791 이 달랐다.
+     * 둘은 같은 표인데 하나는 센 값, 하나는 DB 통계값(어림수)이었다.
+     *
+     * <p>★<b>자재 행수는 어림수 그대로 둔다</b>({@code TABLE_ROWS}). 330만 행이라
+     * 정확히 세면 이 조회가 <b>11초</b>가 된다(그래서 0.05초로 줄이며 통계값으로 바꿨다).
+     * 어림수라는 것은 응답 필드 설명에 적어 둔다.
+     */
     private static final String SNAPSHOT_SQL = """
             SELECT (SELECT MAX(CREATE_TIME) FROM information_schema.TABLES
                      WHERE TABLE_SCHEMA = DATABASE())          AS refreshed_at,
@@ -557,9 +569,7 @@ public class JdbcDsreGateway implements DsreGateway {
                    (SELECT TABLE_ROWS FROM information_schema.TABLES
                      WHERE TABLE_SCHEMA = DATABASE()
                        AND TABLE_NAME = 'tbl_logis_cnt')       AS material_rows,
-                   (SELECT TABLE_ROWS FROM information_schema.TABLES
-                     WHERE TABLE_SCHEMA = DATABASE()
-                       AND TABLE_NAME = 'tbl_request_info')    AS request_rows
+                   (SELECT COUNT(*) FROM tbl_request_info)      AS request_rows
             """;
 
     /**
