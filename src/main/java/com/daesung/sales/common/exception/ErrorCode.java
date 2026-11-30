@@ -38,6 +38,14 @@ public enum ErrorCode {
     //                    ‼️V56에서 DB 제약·엔티티는 걷어냈는데 정산초안 경로에 차단이
     //                    남아 있었다(2026-09-11 제거). 다시 throw 하지 말 것.
     NEGATIVE_STOCK(HttpStatus.CONFLICT, "재고가 부족합니다."),
+
+    /**
+     * 세트 <b>구성 비우기</b>를 막는다 — 그 세트에 재고가 남아 있을 때(발주처 확정 2026-11-28).
+     *
+     * <p>구성이 없으면 <b>조립·해체가 돌지 않는다</b>("BOM 구성이 없습니다").
+     * 조립해 둔 세트의 구성을 지우면 <b>그 재고를 되돌릴 길이 사라진다.</b>
+     */
+    BOM_STOCK_REMAINS(HttpStatus.CONFLICT, "세트에 재고가 남아 있어 구성을 풀 수 없습니다."),
     RETURN_EXCEEDS(HttpStatus.CONFLICT, "반품 수량이 출고 잔여를 초과했습니다."),   // ✝️경고로만
     OVER_SETTLEMENT(HttpStatus.CONFLICT, "정산 수량이 미결 잔여를 초과했습니다."),  // ✝️경고로만
     // 같은 Idempotency-Key 의 요청이 아직 처리 중이거나, 저장된 응답을 복원하지 못한 경우.

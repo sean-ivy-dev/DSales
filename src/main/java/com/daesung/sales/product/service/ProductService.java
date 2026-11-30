@@ -40,6 +40,7 @@ public class ProductService {
     private final MasterChangeLogService masterChangeLogService;
     private final BomItemRepository bomItemRepository;
     private final CurrentAuditor currentAuditor;
+    private final com.daesung.sales.inventory.repository.InventoryRepository inventoryRepository;
     private final SalesDivisionRepository salesDivisionRepository;
     private final SalesDivisionService salesDivisionService;
 
@@ -321,7 +322,29 @@ public class ProductService {
      */
     @Transactional
     public BomResponse clearBom(Long parentId) {
-        getOrThrow(parentId);
+        Product target = getOrThrow(parentId);
+
+        // ‼️**재고가 남아 있으면 막는다**(발주처 확정 2026-11-28).
+        //   구성이 없으면 조립·해체가 아예 돌지 않는다(InventoryService: "BOM 구성이 없습니다").
+        //   그래서 조립해 둔 세트의 구성을 지우면 **그 재고를 되돌릴 길이 사라진다.**
+        //
+        //   ★「조립으로 생긴 재고」만 가려내지 않고 **그 세트의 현재 재고 전부**를 본다 —
+        //     재고는 들어온 경로를 구분해 쌓이지 않는다(입고분과 조립분이 한 칸에 섞인다).
+        //     어느 쪽이든 재고가 남아 있으면 해체할 일이 생길 수 있다.
+        //
+        //   ★창고를 가리지 않는다(`sumQtyByProductId`). 한 창고가 0이어도 다른 창고에 남아 있으면
+        //     푸는 순간 그 재고가 묶인다.
+        //
+        //   ‼️막을 때 **남은 수량을 문구에 담는다**(PM 요청) — 「왜 안 되는지」를 화면에서
+        //     바로 알 수 있어야 담당자가 다음 행동(해체 / 소진)을 고른다.
+        int remain = inventoryRepository.sumQtyByProductId(parentId);
+        if (remain != 0) {
+            throw new BusinessException(ErrorCode.BOM_STOCK_REMAINS,
+                    "세트 재고 " + remain + "부가 남아 있어 구성을 풀 수 없습니다. "
+                            + "(" + target.getCode() + " " + target.getName() + ") "
+                            + "먼저 해체하거나 재고를 모두 소진한 뒤 다시 시도하세요.");
+        }
+
         bomItemRepository.softDeleteByParentId(parentId, LocalDateTime.now(), currentAuditor.username());
         Product parent = getOrThrow(parentId);   // 벌크 UPDATE 가 컨텍스트를 clear 한다
         parent.markAsSingle();

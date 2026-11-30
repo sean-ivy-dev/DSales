@@ -240,7 +240,12 @@ public class ProductController {
                     2027 도서 3건을 지우려는데 세트 구성 4행이 걸렸다).
 
                     ★`PUT` 에서 빈 목록을 받아 주는 쪽은 택하지 않았다 — 실수로 빈 본문을 보내면
-                    멀쩡한 세트가 조용히 풀린다. **비우는 것은 이 경로로 따로** 부른다.""")
+                    멀쩡한 세트가 조용히 풀린다. **비우는 것은 이 경로로 따로** 부른다.
+
+                    ‼️**그 세트에 재고가 남아 있으면 거부한다**(409 `BOM_STOCK_REMAINS`,
+                    발주처 확정 2026-11-28). 구성이 없으면 조립·해체가 돌지 않아
+                    **남은 재고를 되돌릴 길이 사라지기 때문이다.**
+                    오류 문구에 **남은 수량**이 들어간다 — 담당자가 해체할지 소진할지 고를 수 있게.""")
     @DeleteMapping("/{id}/bom")
     public ApiResponse<BomResponse> clearBom(@PathVariable Long id) {
         return ApiResponse.success(productService.clearBom(id));

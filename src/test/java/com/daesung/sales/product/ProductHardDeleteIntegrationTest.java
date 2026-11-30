@@ -337,4 +337,47 @@ class ProductHardDeleteIntegrationTest extends IntegrationTestSupport {
         }
         return false;
     }
+
+    /**
+     * ★★<b>재고가 남은 세트는 구성을 풀 수 없다</b>(발주처 확정 2026-11-28).
+     *
+     * <p>구성이 없으면 조립·해체가 아예 돌지 않는다({@code InventoryService}: "BOM 구성이 없습니다").
+     * 그러니 조립해 둔 세트의 구성을 지우면 <b>그 재고를 되돌릴 길이 사라진다.</b>
+     *
+     * <p>‼️「조립으로 생긴 재고」만 가려내지 않는다 — 재고는 들어온 경로를 구분해 쌓이지 않아
+     * 입고분과 조립분이 한 칸에 섞인다. <b>그 세트의 재고가 남아 있으면</b> 막는다.
+     *
+     * <p>‼️<b>막는 문구에 남은 수량이 들어가야 한다</b>(PM 요청) — 왜 안 되는지를 화면에서
+     * 바로 알아야 담당자가 해체할지 소진할지 고른다.
+     */
+    @Test
+    @DisplayName("★★재고 남은 세트는 구성 비우기 거부 — 문구에 남은 수량이 들어간다")
+    void 재고_남으면_구성못푼다() {
+        Long parent = book("HDS" + SFX);
+        Long child = book("HDT" + SFX);
+
+        assertThat(put("/masters/products/" + parent + "/bom", Map.of(
+                "components", List.of(Map.of("childProductId", child, "ratio", 1))))
+                .path("success").asBoolean()).isTrue();
+
+        // 세트에 재고를 만든다(입고). 경로가 무엇이든 재고가 있으면 막혀야 한다.
+        assertThat(post("/stock/inbound", Map.of(
+                "processedDate", "2045-03-05", "supplierClientId", supplier,
+                "destinationWarehouseId", warehouse,
+                "items", List.of(Map.of("productId", parent, "qty", 120, "unitCost", 1000))))
+                .path("success").asBoolean()).isTrue();
+
+        JsonNode blocked = del("/masters/products/" + parent + "/bom");
+        assertThat(blocked.path("success").asBoolean())
+                .as("‼️재고가 남았는데 풀리면 그 재고를 되돌릴 길이 없어진다: %s", blocked).isFalse();
+        assertThat(blocked.path("error").path("code").asText()).isEqualTo("BOM_STOCK_REMAINS");
+        assertThat(blocked.path("error").path("message").asText())
+                .as("‼️남은 수량이 문구에 없으면 담당자가 무엇을 해야 할지 모른다")
+                .contains("120");
+
+        // 세트 표시와 구성은 그대로 남아 있어야 한다 — 막혔는데 일부만 지워지면 더 나쁘다.
+        assertThat(get("/masters/products/" + parent).path("data").path("set").asBoolean()).isTrue();
+        assertThat(get("/masters/products/" + parent + "/bom").path("data").path("components").size())
+                .isEqualTo(1);
+    }
 }
