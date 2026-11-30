@@ -477,7 +477,11 @@ public class WorkController {
                     11/23 에 드린 **641건 목록과 같은 기준**이다.
                     주문 수는 발송 묶음 키 **(일자 + 거래처 + 학교 + 분류)** 로 센다.
 
-                    ‼️**검산**: 2026년 주문 수가 **641** 이어야 한다. 다르면 기준이 어긋난 것이다.""")
+                    ‼️**검산**: `fromDate=2026-01-02 & toDate=2026-10-31` 로 세면
+                    **주문 654 · 발송 1,192** 다(11/26 · 11/30 두 번 같은 값).
+                    ‼️**숫자는 날짜가 지나면 바뀐다** — 11/23 에는 641 · 1,217 이었다.
+                    그래서 **돌리는 날 다시 세고** 그 값으로 보고한다.
+                    기준이 맞는지 보려면 숫자 자체보다 **전·후 비교**를 쓴다.""")
             @RequestParam(required = false, defaultValue = "false") boolean migratedOnly,
             @io.swagger.v3.oas.annotations.Parameter(description = """
                     거래일자 시작(선택). `migratedOnly=true` 일 때만 먹는다.
