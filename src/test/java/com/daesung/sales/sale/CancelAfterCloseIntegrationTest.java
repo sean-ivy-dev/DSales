@@ -136,8 +136,14 @@ class CancelAfterCloseIntegrationTest extends IntegrationTestSupport {
 
         assertThat(row.path("supplyAmount").asLong())
                 .as("‼️집계에서 빼면 음수 취소 행과 **이중으로 차감**된다").isEqualTo(70_000L);
+        // ‼️**`canceled` 는 켜지 않는다**(프론트 지적 2026-12-01 ②).
+        //   그 칸은 화면이 **「합계에서 빼라」**는 뜻으로 쓴다 — 켜면 원 줄이 합계에서 빠지는데
+        //   음수 취소 줄까지 더해져 **취소 금액이 두 번 빠진다.**
+        //   「취소됨」 표시는 **`canceledByNo`** 로 한다.
         assertThat(row.path("canceled").asBoolean())
-                .as("화면에는 「취소됨」으로 보인다").isTrue();
+                .as("‼️켜면 화면이 이 줄을 합계에서 빼 **이중 차감**이 된다").isFalse();
+        assertThat(row.path("canceledByNo").asText())
+                .as("화면은 이 칸으로 「취소됨」을 보인다").startsWith("I-");
     }
 
     @Test

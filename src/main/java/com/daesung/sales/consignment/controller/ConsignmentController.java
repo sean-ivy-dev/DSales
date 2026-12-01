@@ -194,4 +194,30 @@ public class ConsignmentController {
             @PathVariable Long consignmentOutId) {
         return ApiResponse.success(consignmentService.returnHistory(consignmentOutId));
     }
+
+    @Operation(summary = "위탁 반품 이력 — 거래처 · 기간으로", description = """
+            **거래처 · 기간**으로 위탁 반품 이력을 찾는다.
+
+            ‼️`GET /consignment/{id}/returns` 는 **미결 id** 가 있어야 하는데,
+            미결 목록은 **잔여가 남은 것만** 준다 — **전량 정산·전량 반품으로 닫힌 출고**의
+            이력에는 화면이 닿을 길이 없었다(프론트 지적 2026-12-01 ④).
+            되돌려야 할 반품이 하필 그런 건일 수 있다.
+
+            ★**되돌린 것도 함께** 나온다 — `canceled` 가 true 면 [되돌리기] 를 잠그면 된다.""")
+    @GetMapping("/returns")
+    public ApiResponse<java.util.List<com.daesung.sales.consignment.dto.ConsignReturnHistoryRow>>
+            returnHistoryByPartner(
+            @Parameter(description = "거래처 id(미지정=전체)") @RequestParam(required = false)
+            Long partnerId,
+            @Parameter(description = "반품 처리일 시작") @RequestParam(required = false)
+            @org.springframework.format.annotation.DateTimeFormat(
+                    iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
+            java.time.LocalDate fromDate,
+            @Parameter(description = "반품 처리일 종료") @RequestParam(required = false)
+            @org.springframework.format.annotation.DateTimeFormat(
+                    iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
+            java.time.LocalDate toDate) {
+        return ApiResponse.success(
+                consignmentService.returnHistoryByPartner(partnerId, fromDate, toDate));
+    }
 }

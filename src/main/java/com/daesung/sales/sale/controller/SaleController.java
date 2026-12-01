@@ -448,6 +448,50 @@ public class SaleController {
         return ApiResponse.success(saleService.deleteEntry(entryNo, ReasonRequest.reasonOf(req)));
     }
 
+    @Operation(summary = "[물류] 반품 목록 — 고칠 반품을 찾는 조회", description = """
+            **반품(RETURN) 줄만** 돌려준다. 물류 계정이 **고칠 반품을 찾는** 용도다.
+
+            ‼️**왜 따로 두나.** 물류는 `GET /sales`(통합 매출 조회)가 **막혀 있어**
+            고치기 전에 그 반품을 **찾을 수가 없었다**(프론트 지적 2026-12-01 ①).
+            `createdBy` 도 그 응답에 실려 있어, **버튼을 잠글 값조차 받지 못했다.**
+
+            ### `GET /sales/shipped` 로도 대부분 찾을 수 있지만, 여기가 정확하다
+            출고/반품 조회는 **상품 기준 제외**가 걸려 있어
+            **재고관리 N 「그리고」 수불부노출 N 인 도서의 반품이 빠진다**(발주처 확정 2026-11-24).
+            이 목록은 **그 제외를 걸지 않는다** — 고쳐야 할 반품이 목록에 없으면 안 된다.
+
+            ### 돌려주는 것
+            · 응답 칸은 `GET /sales` 와 **똑같다**(`createdBy` 포함).
+            · **취소된 반품도 함께** 보려면 `includeCanceled=true`.
+
+            ★물류는 **본인이 등록한 줄만** 고칠 수 있다 —
+            `createdBy` 가 로그인 아이디와 다르면 화면이 버튼을 잠그면 된다(관리자는 예외).""")
+    @GetMapping("/return-inbound")
+    public ApiResponse<PageResponse<SaleResponse>> returnInboundList(
+            @Parameter(description = "거래일자 시작") @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @Parameter(description = "거래일자 종료") @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @Parameter(description = "거래처 id **다중선택**") @RequestParam(required = false)
+            List<Long> partnerIds,
+            @Parameter(description = "도서 id **다중선택**") @RequestParam(required = false)
+            List<Long> productIds,
+            @Parameter(description = "창고 id **다중선택**") @RequestParam(required = false)
+            List<Long> warehouseIds,
+            @Parameter(description = "검색어 — 매출번호 · 거래처명 · 도서명/코드 · 학교명")
+            @RequestParam(required = false) String keyword,
+            @Parameter(description = "취소된 반품도 포함할지(기본 false)")
+            @RequestParam(required = false, defaultValue = "false") boolean includeCanceled,
+            @ParameterObject PageRequestDto page) {
+        return ApiResponse.success(saleService.search(fromDate, toDate,
+                null, null,
+                // ★반품으로 **고정**한다 — 이 경로로 다른 출고유형이 새어 나오면
+                //   물류가 매출까지 들여다보게 된다(권한을 가른 뜻이 사라진다).
+                List.of(ShipmentType.RETURN),
+                partnerIds, warehouseIds, null, null, productIds, null, null,
+                keyword, null, false, false, includeCanceled, page.toPageable()));
+    }
+
     @Operation(summary = "[물류] 본인이 등록한 반품 줄 수정",
             description = """
                     물류 계정이 **자기가 등록한 반품 줄**의 수량·정가·공급률 등을 고친다.
@@ -500,8 +544,14 @@ public class SaleController {
     public ApiResponse<SaleResponse> cancelOwnReturn(
             @PathVariable Long id,
             @Parameter(description = "취소 사유(선택). 상태변경 이력에 남는다.")
-            @RequestParam(required = false) String reason) {
-        return ApiResponse.success(saleService.cancelOwnReturn(id, reason));
+            @RequestParam(required = false) String reason,
+            @Parameter(description = """
+                    **취소 행의 거래일자**(선택, 비우면 오늘). 매출 취소와 **같은 규칙**이다 —
+                    마감된 달 · 입력최소일 이전 · **원 거래일보다 앞선 날짜**는 거부된다.""",
+                    example = "2026-12-01")
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate cancelDate) {
+        return ApiResponse.success(saleService.cancelOwnReturn(id, reason, cancelDate));
     }
 
     @Operation(summary = "매출 엑셀 업로드(표준양식 일괄등록)",

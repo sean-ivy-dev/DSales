@@ -71,6 +71,12 @@ public record SaleResponse(
         Long supplyAmount,
         Long tax,
         Long totalAmount,
+        @Schema(description = """
+                ‼️**옛 방식으로 취소된 줄**(원 행을 끄는 방식). **합계에서 빼야 한다.**
+                ★**새 방식(반대 기록)에서는 켜지지 않는다** — 새 방식은 `canceledByNo` 로 표시하고,
+                원 줄은 **집계에 그대로 남는다**(음수 취소 줄이 상계하므로).
+                → 화면에 「취소됨」을 보일 때는 **두 칸을 같이**, **합계에서 뺄 때는 이 칸만**.
+                (프론트 확인 2026-12-01 ② — 둘을 섞으면 취소 금액이 **두 번 빠진다**.)""")
         boolean canceled,
         @Schema(description = """
                 **원 전표번호** — 이 줄이 무엇을 되돌린 것인지 역추적한다.
@@ -236,7 +242,7 @@ public record SaleResponse(
                 s.getSalesCategory(),
                 s.getUnitPrice(), s.getSupplyRate(), s.getDiscountAmount(), qty,
                 supplyAmount, tax, totalAmount,
-                (s.isCanceled() || s.getCanceledByNo() != null),
+                s.isCanceled(),
                 s.getSourceOutNo(), s.getCanceledByNo(),
                 (s.getWarehouse() == null) ? null : s.getWarehouse().getId(),
                 (s.getWarehouse() == null) ? null : s.getWarehouse().getName(),

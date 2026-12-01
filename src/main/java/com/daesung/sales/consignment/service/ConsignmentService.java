@@ -781,4 +781,19 @@ public class ConsignmentService {
                 .map(ConsignReturnHistoryRow::from)
                 .toList();
     }
+
+    /**
+     * [화면] 거래처·기간으로 본 위탁 반품 이력(프론트 지적 2026-12-01 ④).
+     *
+     * <p>‼️{@link #returnHistory} 는 미결 id 가 있어야 하는데, 미결 목록은
+     * <b>잔여가 남은 것만</b> 준다 — 전량 정산·전량 반품으로 닫힌 출고의 이력에
+     * 화면이 닿을 길이 없었다.
+     */
+    @Transactional(readOnly = true)
+    public java.util.List<ConsignReturnHistoryRow> returnHistoryByPartner(
+            Long partnerId, LocalDate fromDate, LocalDate toDate) {
+        return consignmentReturnRepository.findForScreen(partnerId, fromDate, toDate).stream()
+                .map(ConsignReturnHistoryRow::from)
+                .toList();
+    }
 }

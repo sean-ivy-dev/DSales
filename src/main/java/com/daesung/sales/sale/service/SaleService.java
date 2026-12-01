@@ -943,6 +943,22 @@ public class SaleService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "매출이 없습니다. id=" + id));
         periodLockService.assertNotLocked(sale.getSalesDate());
 
+        // ★★취소에 **묶인 줄은 지울 수 없다**(프론트 지적 2026-12-01 ②).
+        //   ‼️취소 줄을 지우면 **취소가 말없이 풀린다** — 원 줄만 남아 매출이 되살아나는데
+        //     담당자는 "취소 줄 하나 지웠다"고만 안다. 되돌리려면 취소를 풀어야 한다.
+        //   ‼️원 줄을 지우면 **음수 취소 줄만 남아** 그 달 매출이 마이너스가 된다.
+        //   ★이관된 취소 줄(운영 1,236건)도 같은 이유로 막힌다 — 출고유형으로 판단하므로.
+        if (sale.getShipmentType() == com.daesung.sales.salestype.entity.ShipmentType.CANCEL) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT,
+                    "취소 줄은 지울 수 없습니다: " + sale.getSalesNo()
+                            + " (지우면 취소가 풀려 원 매출이 되살아납니다)");
+        }
+        if (sale.getCanceledByNo() != null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT,
+                    "이미 취소된 매출은 지울 수 없습니다: " + sale.getSalesNo()
+                            + " (취소 전표 " + sale.getCanceledByNo() + " 가 이 줄을 상계하고 있습니다)");
+        }
+
         if (sale.getSalesType() == SalesType.CONSIGN_SALES) {
             throw new BusinessException(ErrorCode.INVALID_INPUT,
                     "위탁정산으로 만들어진 매출은 삭제할 수 없습니다. 매출 취소(/sales/" + id
@@ -2065,8 +2081,8 @@ public class SaleService {
 
     /** [물류] 본인이 등록한 반품 줄 취소 — 검사만 더하고 {@link #cancel}을 그대로 쓴다. */
     @Transactional
-    public SaleResponse cancelOwnReturn(Long id, String reason) {
+    public SaleResponse cancelOwnReturn(Long id, String reason, LocalDate cancelDate) {
         assertOwnReturnLine(requireSale(id));
-        return cancel(id, reason);
+        return cancel(id, reason, cancelDate);
     }
 }

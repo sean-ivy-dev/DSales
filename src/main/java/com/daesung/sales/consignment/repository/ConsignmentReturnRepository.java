@@ -39,4 +39,28 @@ public interface ConsignmentReturnRepository extends JpaRepository<ConsignmentRe
             """)
     List<ConsignmentReturn> findForShippedView(@Param("from") LocalDate from,
                                                @Param("to") LocalDate to);
+
+    /**
+     * [화면] <b>거래처 · 기간</b>으로 반품 이력을 찾는다(프론트 지적 2026-12-01 ④).
+     *
+     * <p>‼️미결 id 로만 부를 수 있어 <b>전량 정산·전량 반품으로 닫힌 출고의 이력에는
+     * 닿을 길이 없었다</b> — 미결 목록이 잔여가 남은 것만 주기 때문이다.
+     * 되돌려야 할 반품이 하필 그런 건일 수 있다.
+     *
+     * <p>★<b>되돌린 것도 함께</b> 돌려준다 — 화면이 「이미 되돌림」으로 보여 줘야
+     * 담당자가 두 번 누르지 않는다.
+     */
+    @Query("""
+            select r from ConsignmentReturn r
+              join fetch r.consignmentOut co
+              join fetch co.product
+              join fetch co.partner
+             where (:partnerId is null or co.partner.id = :partnerId)
+               and (:from is null or r.processedDate >= :from)
+               and (:to   is null or r.processedDate <= :to)
+             order by r.processedDate desc, r.id desc
+            """)
+    List<ConsignmentReturn> findForScreen(@Param("partnerId") Long partnerId,
+                                          @Param("from") LocalDate from,
+                                          @Param("to") LocalDate to);
 }
