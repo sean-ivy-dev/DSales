@@ -106,7 +106,13 @@ public class InventoryService {
                     .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND,
                             "상품이 없습니다. id=" + item.productId()));
 
-            assertBookInboundAllowed(product);
+            // ★★**재고를 늘리는 입고만** 막는다(PM 2026-12-01 4번).
+            //   ‼️매입반품은 **재고를 줄인다**(위 `sign = -1`) — 사 온 물건을 공급처로 되돌려
+            //     보내는 처리다. 그것까지 막으면 **운영에 남은 세트 재고를 정리할 길이 없어진다**
+            //     (폐기·실사를 안 막는 것과 같은 이유다). 화면도 정상·매입 입고만 막는다.
+            if (sign > 0) {
+                assertBookInboundAllowed(product);
+            }
 
             int delta = sign * item.qty();
             Integer purchaseRate = checkPurchaseRate(req.inboundType(), item.purchaseRate(), product);
@@ -1452,8 +1458,8 @@ public class InventoryService {
      * 기존 테스트(`DirectMaterialConsumeIntegrationTest`)가 그것을 잡아냈다.
      *
      * <p>★<b>자재 연결이 없는 도서는 그대로</b> 둔다(발주처 3-(4)) — 대부분의 교재가 그렇다.
-     * <p>★<b>입고만</b> 막는다. 이고는 창고 간 이동이라 축이 갈리지 않고,
-     * 폐기·실사는 이미 있는 재고를 정리하는 일이라 막으면 정리할 길이 없어진다.
+     * <p>★<b>재고를 늘리는 입고만</b> 막는다. 이고는 창고 간 이동이라 축이 갈리지 않고,
+     * 폐기·실사·<b>매입반품</b>은 이미 있는 재고를 <b>줄이는</b> 일이라 막으면 정리할 길이 없어진다.
      *
      * <p>‼️<b>이미 들어간 재고는 건드리지 않는다</b> — 앞으로의 입고만 막는다.
      */

@@ -228,6 +228,15 @@ class DirectMaterialConsumeIntegrationTest extends IntegrationTestSupport {
         assertThat(blocked.path("error").path("message").asText())
                 .as("무엇을 해야 하는지 알려 준다").contains("세트 조립/해체");
 
+        // ★★**매입반품은 막지 않는다**(PM 2026-12-01 4번) — 재고를 **줄이는** 처리다.
+        //   ‼️막으면 운영에 남은 세트 재고를 정리할 길이 없어진다(폐기·실사와 같은 이유).
+        assertThat(post("/stock/inbound", Map.of(
+                "processedDate", "2087-02-01", "supplierClientId", supplier,
+                "destinationWarehouseId", warehouse, "inboundType", "PURCHASE_RETURN",
+                "items", List.of(Map.of("productId", setProduct, "qty", 1, "unitCost", 1_000))))
+                .path("success").asBoolean())
+                .as("‼️매입반품까지 막으면 세트 재고를 줄일 길이 없다").isTrue();
+
         // 단품: 자재가 붙어 있어도 도서 입고가 된다 — 다른 길이 없다
         // ‼️**자기 상품을 새로 만든다.** `single` 은 다른 테스트가 **세트의 회차로 등록**해
         //   (「직접 연결이 세트 구성회차보다 먼저다」) 실행 순서에 따라 회차 도서가 된다 —

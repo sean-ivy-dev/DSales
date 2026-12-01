@@ -85,4 +85,24 @@ class OrderProgressScreenIntegrationTest extends IntegrationTestSupport {
             }
         }
     }
+
+    @Test
+    @DisplayName("★★물류가 **거래명세서 미리보기**를 연다 — 403 이면 작업요청서에서 못 띄운다")
+    void 물류는_거래명세서_조회() {
+        // ‼️전엔 `매출/출고반품조회` 칸(물류 없음)으로 떨어져 403 이었다(V139 로 전용 칸 분리).
+        //   발주처가 출고/반품 조회를 **금액까지** 물류에 보이기로 했으므로 같은 기준이다.
+        assertThat(status(HttpMethod.GET,
+                "/sales/transaction-statement?fromDate=2026-12-01&toDate=2026-12-01", null))
+                .as("‼️403 이면 V139 칸이 안 먹은 것이다").isNotEqualTo(403);
+        assertThat(status(HttpMethod.GET,
+                "/sales/transaction-statement/schools?fromDate=2026-12-01&toDate=2026-12-01", null))
+                .as("학교 목록도 같은 칸이다").isNotEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("‼️**통합 매출 조회는 그대로 닫힌 채** — 거래명세서를 열었다고 매출이 열리면 안 된다")
+    void 매출조회는_여전히_닫힘() {
+        assertThat(status(HttpMethod.GET, "/sales?page=0&size=1", null))
+                .as("물류에 매출 조회를 연 적이 없다").isEqualTo(403);
+    }
 }
