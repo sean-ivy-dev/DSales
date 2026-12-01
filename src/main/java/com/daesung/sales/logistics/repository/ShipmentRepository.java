@@ -26,7 +26,7 @@ public interface ShipmentRepository extends JpaRepository<Shipment, Long> {
     @Query("""
             select distinct sh from Shipment sh
              where exists (select 1 from Sale sa join sa.product p
-                            where sa.reqCd = :reqCd and sa.canceled = false
+                            where sa.reqCd = :reqCd and sa.canceled = false and sa.canceledByNo is null
                               and sa.salesDate = sh.tradeDate
                               and sa.partner.id = sh.partner.id
                               and coalesce(sa.schoolCode, '') = coalesce(sh.schoolCode, '')
@@ -59,7 +59,7 @@ public interface ShipmentRepository extends JpaRepository<Shipment, Long> {
     @Query("""
             select distinct sa.reqCd from Sale sa join sa.product p, Shipment sh
              where sh.id = :shipmentId
-               and sa.reqCd is not null and sa.canceled = false
+               and sa.reqCd is not null and sa.canceled = false and sa.canceledByNo is null
                and sa.salesDate = sh.tradeDate
                and sa.partner.id = sh.partner.id
                and coalesce(sa.schoolCode, '') = coalesce(sh.schoolCode, '')
@@ -77,7 +77,7 @@ public interface ShipmentRepository extends JpaRepository<Shipment, Long> {
     @Query("""
             select distinct sh.id, sa.reqCd from Sale sa join sa.product p, Shipment sh
              where sh.id in :shipmentIds
-               and sa.reqCd is not null and sa.canceled = false
+               and sa.reqCd is not null and sa.canceled = false and sa.canceledByNo is null
                and sa.salesDate = sh.tradeDate
                and sa.partner.id = sh.partner.id
                and coalesce(sa.schoolCode, '') = coalesce(sh.schoolCode, '')

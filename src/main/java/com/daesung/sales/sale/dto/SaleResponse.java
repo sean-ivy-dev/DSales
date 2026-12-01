@@ -72,6 +72,16 @@ public record SaleResponse(
         Long tax,
         Long totalAmount,
         boolean canceled,
+        @Schema(description = """
+                **원 전표번호** — 이 줄이 무엇을 되돌린 것인지 역추적한다.
+                · 취소 행이면 **원 매출번호**(발주처 2026-12-01 반대 기록 방식)
+                · 반품 줄이면 **원 출고번호**
+                그 밖에는 비어 있다.""")
+        String sourceOutNo,
+        @Schema(description = """
+                이 줄을 되돌린 **취소 전표번호**. 값이 있으면 화면에 「취소됨」으로 보인다.
+                ‼️집계에서는 빼지 않는다 — 상계는 음수 취소 행이 한다.""")
+        String canceledByNo,
         @Schema(description = "출고 창고 id") Long warehouseId,
         @Schema(description = "출고 창고명(7p 재고위치). 이 컬럼 도입 전 매출은 비어 있다") String warehouseName,
         @Schema(description = """
@@ -219,7 +229,8 @@ public record SaleResponse(
                 s.getSalesCategory(),
                 s.getUnitPrice(), s.getSupplyRate(), s.getDiscountAmount(), qty,
                 supplyAmount, tax, totalAmount,
-                s.isCanceled(),
+                (s.isCanceled() || s.getCanceledByNo() != null),
+                s.getSourceOutNo(), s.getCanceledByNo(),
                 (s.getWarehouse() == null) ? null : s.getWarehouse().getId(),
                 (s.getWarehouse() == null) ? null : s.getWarehouse().getName(),
                 salesChannel,
@@ -266,7 +277,8 @@ public record SaleResponse(
                 o.productName(), o.bookRound(), o.salesType(), o.shipmentType(),
                 o.shipmentTypeName(), o.tradeClass(), o.tradeClassName(), o.salesCategory(),
                 o.unitPrice(), o.supplyRate(), o.discountAmount(), o.qty(), o.supplyAmount(),
-                o.tax(), o.totalAmount(), o.canceled(), o.warehouseId(), o.warehouseName(),
+                o.tax(), o.totalAmount(), o.canceled(), o.sourceOutNo(), o.canceledByNo(),
+                o.warehouseId(), o.warehouseName(),
                 o.salesChannel(), o.orderChannel(), o.orderChannelName(), o.entryNo(),
                 o.entrySeq(), o.tradeSeq(), o.onlySales(), o.amountOverridden(), o.memo(),
                 o.createdAt(), o.updatedAt(), w);

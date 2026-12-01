@@ -175,6 +175,15 @@ public class Sale extends com.daesung.sales.common.entity.SoftDeletableEntity {
     @Column(name = "canceled_at")
     private LocalDateTime canceledAt;
 
+    /**
+     * 이 행을 되돌린 <b>취소 전표번호</b>(발주처 2026-12-01).
+     *
+     * <p>값이 있으면 화면에 「취소됨」으로 보인다. ‼️<b>집계에서는 빼지 않는다</b> —
+     * 상계는 음수 취소 행이 한다. {@link #markCanceledBy} 참고.
+     */
+    @Column(name = "canceled_by_no", length = 30)
+    private String canceledByNo;
+
     /** 일반(직접) 매출 라인 생성. 위탁 정산 매출은 별도(from-consign)로 생성. procType은 성적처리 구분(nullable). */
     public static Sale create(String salesNo, LocalDate salesDate, Partner partner, Product product,
                               SalesType salesType, ShipmentType shipmentType, SalesCategory salesCategory,
@@ -478,6 +487,70 @@ public class Sale extends com.daesung.sales.common.entity.SoftDeletableEntity {
     public void cancel() {
         this.canceled = true;
         this.canceledAt = LocalDateTime.now();
+    }
+
+    /**
+     * 취소됐음을 <b>표시만</b> 한다 — 레거시 「반대 기록」 방식(발주처 2026-12-01).
+     *
+     * <p>★★<b>{@code canceled} 를 켜지 않는다.</b> 그 칸은 쿼리 47곳이 <b>"집계에서 빼라"</b>는
+     * 뜻으로 쓴다. 원 행을 빼면서 음수 취소 행까지 더하면 <b>이중으로 차감</b>된다.
+     * 상계는 <b>취소 행(출고유형 CANCEL · 음수)</b>이 하고, 이 칸은 <b>화면 표시 전용</b>이다.
+     *
+     * <p>★이관분과 같은 모양이다 — 운영의 취소 1,236건도 원 행은 켜져 있지 않고
+     * 음수 CANCEL 행이 따로 있다.
+     */
+    public void markCanceledBy(String cancelNo) {
+        this.canceledByNo = cancelNo;
+        this.canceledAt = LocalDateTime.now();
+    }
+
+    /**
+     * 취소 행을 만든다 — <b>원 행은 그대로 두고</b> 수량·금액이 반대인 행을 새로 넣는다
+     * (레거시 {@code UC_TabPages_IC.vb:1109} 와 같은 방식, 발주처 2026-12-01).
+     *
+     * <p>★<b>회계구분은 SALE 그대로, 출고유형만 CANCEL</b> — 이관분과 같은 모양이다.
+     * RETURN 으로 보내면 집계가 "RETURN 이면 부호를 뒤집는다"를 적용해
+     * <b>음수가 매출에 더해진다</b>(이관 때 실제로 겪어 되돌린 실수다, {@code 2b_sales.py:51}).
+     *
+     * <p>★<b>거래일자는 담당자가 고른 날</b>(기본 = 취소한 날). 열린 달로 넣으면
+     * 마감된 달 숫자가 그대로 남는다 — 그것이 이 방식의 전부다.
+     *
+     * <p>★<b>재고는 만들지 않는다.</b> 재고는 별도로 역분개된다(취소한 날 기준).
+     */
+    public static Sale cancelRowOf(Sale origin, String cancelNo, LocalDate cancelDate, String reason) {
+        Sale s = new Sale();
+        s.salesNo = cancelNo;
+        s.salesDate = cancelDate;
+        s.partner = origin.partner;
+        s.product = origin.product;
+        s.warehouse = origin.warehouse;
+        s.tradeClass = origin.tradeClass;
+        s.salesType = origin.salesType;
+        s.shipmentType = ShipmentType.CANCEL;
+        s.salesCategory = SalesCategory.SALE;     // ★이관분과 같다 — RETURN 이 아니다
+        s.unitPrice = origin.unitPrice;
+        s.supplyRate = origin.supplyRate;
+        s.discountAmount = origin.discountAmount;
+        s.qty = -origin.qty;
+        s.supplyAmount = neg(origin.supplyAmount);
+        s.tax = neg(origin.tax);
+        s.totalAmount = neg(origin.totalAmount);
+        s.procType = origin.procType;
+        s.schoolCode = origin.schoolCode;
+        s.schoolName = origin.schoolName;
+        s.packType = origin.packType;
+        s.bookRound = origin.bookRound;
+        s.channel = origin.channel;
+        s.onlySales = origin.onlySales;
+        s.sourceOutNo = origin.salesNo;           // 어느 매출을 되돌린 것인지 역추적
+        s.memo = (reason == null || reason.isBlank())
+                ? "매출 취소(" + origin.salesNo + ")"
+                : "매출 취소(" + origin.salesNo + ") — " + reason.trim();
+        return s;
+    }
+
+    private static Long neg(Long v) {
+        return (v == null) ? null : -v;
     }
     /**
      * 법인 축(V125). 그 **상품**을 따라간다 — 레거시는 법인별 DB 였고 매출은 그 DB 의 도서를 팔았다.

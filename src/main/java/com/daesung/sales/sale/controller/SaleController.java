@@ -640,9 +640,31 @@ public class SaleController {
         return ApiResponse.success(saleService.update(id, req));
     }
 
-    @Operation(summary = "매출 취소(논리 취소)",
-            description = "원 매출을 삭제하지 않고 취소 표시 + 원출고 재고 역분개(복구). 이미 취소된 건은 400. "
-                    + "위탁정산 매출은 연결 재고이벤트가 없어 재고 불변.")
+    @Operation(summary = "매출 취소(반대 기록)", description = """
+            **원 행은 그대로 두고, 수량·금액이 반대인 「취소」 행을 새로 넣는다**
+            (발주처 2026-12-01 (가) 확정 — 레거시와 같은 방식).
+
+            ‼️**전까지는 원 행을 껐다.** 그러면 **마감된 달 숫자가 소급해서 바뀌어**
+            마감 후 취소를 막아 둘 수밖에 없었는데, 화면 안내문·프론트 기준안은
+            「마감 후에도 [취소]를 쓰라」고 말하고 있었다 — 세 군데가 서로 다른 말을 했다.
+
+            레거시가 답이었다(`UC_TabPages_IC.vb:1109` — 별도 취소 행을 INSERT, 거래일자는
+            담당자가 고른다). **이관분도 이미 그 모양**이라(운영 「취소」 행 1,236건)
+            새 규칙이 아니라 **맞추는 것**이다.
+
+            ### 취소 행의 모양 — 이관분과 같다
+            회계구분 **매출** 그대로 · 출고유형 **취소** · 수량·금액 **음수**
+            (반품으로 보내면 집계가 부호를 또 뒤집어 음수가 매출에 더해진다)
+
+            ### 거래일자
+            · 기본값 = **취소한 날** · 담당자가 고를 수 있다
+            · **마감된 달 · 입력최소일 이전**은 거부
+            · ‼️**원 거래일보다 앞설 수 없다** — 팔기 전에 취소한 것이 된다
+
+            ### 그 밖
+            · 재고는 **취소한 날**로 역분개된다(종전과 같다)
+            · 위탁정산 매출이면 미결 원장도 함께 되돌아간다
+            · 이미 취소된 건 · 취소 행 자체는 400""")
     @PostMapping("/{id}/cancel")
     public ApiResponse<SaleResponse> cancel(
             @PathVariable Long id,
@@ -650,8 +672,14 @@ public class SaleController {
                     취소 사유(선택). 상태변경 이력에 남는다.
                     ‼️입고·폐기 취소와 **같은 자리·같은 이름**이다 — 예전엔 매출만 받지 않아
                     화면이 이 동작에서만 사유칸을 못 띄웠다.""")
-            @RequestParam(required = false) String reason) {
-        return ApiResponse.success(saleService.cancel(id, reason));
+            @RequestParam(required = false) String reason,
+            @Parameter(description = """
+                    **취소 행의 거래일자**(yyyy-MM-dd, 선택). 비우면 **오늘**.
+                    마감된 달 · 입력최소일 이전 · **원 거래일보다 앞선 날짜**는 거부된다.""",
+                    example = "2026-12-01")
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate cancelDate) {
+        return ApiResponse.success(saleService.cancel(id, reason, cancelDate));
     }
 
     @Operation(summary = "매출액정리 엑셀 다운로드",

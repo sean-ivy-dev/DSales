@@ -195,14 +195,18 @@ class VoucherCancelIntegrationTest extends IntegrationTestSupport {
 
     @Test
     @org.junit.jupiter.api.Order(6)
-    @DisplayName("★마감된 달은 취소할 수 없다 — 되돌리면 그 달 숫자가 바뀐다")
-    void 마감월_차단() {
+    @DisplayName("★★**원 전표의 달이 마감돼도 취소된다** — 역분개는 취소한 날(열린 달)로 들어간다")
+    void 마감월_취소가능() {
+        // ‼️**바뀐 규칙**(발주처 2026-12-01). 전엔 **원 전표의 거래일**로 마감을 봐서,
+        //   역분개가 열린 달로 들어가 **마감된 달 숫자가 바뀌지 않는데도** 막혀 있었다 — 모순이었다.
+        //   매출 취소를 레거시 「반대 기록」 방식으로 바꾸면서 같은 기준(취소한 날)으로 맞췄다.
         String no = inbound(20);
         post("/closing/periods/lock", Map.of("year", YEAR, "month", 1, "memo", "취소테스트 마감"));
 
         JsonNode r = post("/stock/inbound/" + no + "/cancel", Map.of());
-        assertThat(r.path("success").asBoolean()).isFalse();
-        assertThat(r.path("error").path("code").asText()).isEqualTo("PERIOD_LOCKED");
+        assertThat(r.path("success").asBoolean())
+                .as("원 전표가 마감된 달이어도, 되돌린 기록은 **오늘**로 들어가므로 막을 이유가 없다: %s", r)
+                .isTrue();
 
         post("/closing/periods/unlock", Map.of("year", YEAR, "month", 1, "memo", "테스트 정리"));
     }

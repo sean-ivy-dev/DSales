@@ -1270,7 +1270,7 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
      */
     @Query("""
             select count(s) from Sale s join s.product p
-             where s.canceled = false
+             where s.canceled = false and s.canceledByNo is null
                and s.salesDate = :tradeDate and s.partner.id = :partnerId
                and coalesce(s.schoolCode, '') = :schoolCode
                and coalesce(s.tradeClass, p.salesDivision, '') = :tradeClass
@@ -1294,7 +1294,7 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
      */
     @Query("""
             select count(s) from Sale s join s.product p
-             where s.canceled = false
+             where s.canceled = false and s.canceledByNo is null
                and s.salesDate = :tradeDate and s.partner.id = :partnerId
                and coalesce(s.schoolCode, '') = :schoolCode
                and coalesce(s.tradeClass, p.salesDivision, '') = :tradeClass
@@ -1611,7 +1611,7 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
                    COALESCE(SUM(CASE WHEN s.pack_type = 'CLASS_BUNDLE' THEN s.qty END), 0) AS cls,
                    COALESCE(SUM(s.qty), 0) AS total
               FROM sales s JOIN products p ON p.id = s.product_id
-             WHERE s.deleted_at IS NULL AND s.canceled = false
+             WHERE s.deleted_at IS NULL AND s.canceled = false and s.canceled_by_no IS NULL
                AND s.sales_date BETWEEN :fromDate AND :toDate
                AND s.book_round IS NOT NULL AND s.book_round <> 0
                AND (:catCode IS NULL OR p.cat_code = :catCode)
@@ -1696,7 +1696,7 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
                    s.unitPrice as unitPrice, s.supplyRate as supplyRate,
                    sum(s.qty) as qty, sum(s.supplyAmount) as amount
               from Sale s join s.product p
-             where s.canceled = false
+             where s.canceled = false and s.canceledByNo is null
                and s.salesCategory <> com.daesung.sales.salestype.entity.SalesCategory.RETURN
                and s.salesDate between :from and :to
              group by s.salesDate, s.partner.id, coalesce(s.schoolCode, ''), coalesce(s.tradeClass, p.salesDivision, ''), coalesce(s.entryNo, ''),

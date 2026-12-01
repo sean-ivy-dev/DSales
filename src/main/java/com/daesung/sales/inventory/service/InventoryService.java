@@ -479,8 +479,11 @@ public class InventoryService {
         }
         // ‼️종류를 먼저 본다 — 매출이 따라오는 전표(반품·출고)는 여기서 처리할 수 없다.
         assertVoucherCancelable(origins.get(0), refNo);
-        // 원 전표의 거래일 기준으로 마감을 본다 — 되돌리는 대상이 그 달의 숫자다.
-        periodLockService.assertNotLocked(origins.get(0).getTradeDate());
+        // ★★마감 검사를 **역분개 날짜(취소한 날)** 로 본다(발주처 2026-12-01).
+        //   ‼️전엔 **원 전표의 거래일**을 봤다. 그런데 역분개는 `LocalDate.now()` 로 들어가
+        //     **마감된 달 숫자가 바뀌지 않는데도** 취소가 막혔다 — 모순이었다.
+        //     매출 취소를 레거시 「반대 기록」 방식으로 바꾸면서 같은 기준으로 맞춘다.
+        periodLockService.assertNotLocked(LocalDate.now());
 
         String kind = voucherKind(origins.get(0).getTxnType());
         int n = reverseByRefNo(refNo, LocalDate.now(),

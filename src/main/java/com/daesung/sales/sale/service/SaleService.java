@@ -667,7 +667,9 @@ public class SaleService {
         if (req.isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_INPUT, "바꿀 항목이 없습니다.");
         }
-        if (sale.isCanceled()) {
+        // ★취소 표시는 **두 칸**을 함께 본다 — 새 방식(반대 기록)은 `canceledByNo` 로 남고
+        //   `canceled` 는 켜지 않는다(집계가 그 칸을 「빼라」는 뜻으로 쓰기 때문).
+        if (sale.isCanceled() || sale.getCanceledByNo() != null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT,
                     "취소된 매출은 수정할 수 없습니다: " + sale.getSalesNo());
         }
@@ -787,18 +789,69 @@ public class SaleService {
      */
     @Transactional
     public SaleResponse cancel(Long id, String reason) {
+        return cancel(id, reason, null);
+    }
+
+    /**
+     * 매출 취소 — <b>레거시 「반대 기록」 방식</b>(발주처 2026-12-01 (가) 확정).
+     *
+     * <p>★★<b>원 행은 그대로 두고, 수량·금액이 반대인 「취소」 행을 새로 넣는다.</b>
+     * 전까지는 원 행을 껐는데, 그러면 <b>마감된 달 숫자가 소급해서 바뀌어</b>
+     * 마감 후 취소를 막아 둘 수밖에 없었다. 그런데 화면 안내문·프론트 기준안은
+     * 「마감 후에도 [취소]를 쓰라」고 말하고 있었다 — 세 군데가 서로 다른 말을 했다.
+     *
+     * <p>레거시가 답이었다({@code UC_TabPages_IC.vb:1109}) — 별도 취소 행을 INSERT 하고
+     * 거래일자는 담당자가 고른다({@code :191}). 조회는 원 행과 취소 행을 함께 세어 상계한다.
+     * <b>이관도 이미 그 방식</b>이라(운영 CANCEL 1,236건) 새 규칙이 아니라 <b>맞추는 것</b>이다.
+     *
+     * <p><b>거래일자 규칙</b>(발주처 2026-12-01)
+     * <ul>
+     *   <li>기본값 = <b>취소한 날</b></li>
+     *   <li>담당자가 고를 수 있다 — 단 <b>마감된 달·입력최소일 이전</b>은 막는다</li>
+     *   <li>‼️<b>원 거래일보다 앞설 수 없다</b> — 팔기 전에 취소한 것이 되어 버린다</li>
+     * </ul>
+     *
+     * <p>★<b>마감 검사는 「취소 행의 거래일자」로 본다.</b> 원 거래일로 보면
+     * 열린 달에 취소 행을 넣는데도 막혀, 이 방식의 의미가 사라진다.
+     *
+     * @param cancelDate 취소 행의 거래일자. {@code null} 이면 오늘.
+     */
+    @Transactional
+    public SaleResponse cancel(Long id, String reason, LocalDate cancelDate) {
         Sale sale = saleRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "매출이 없습니다. id=" + id));
-        if (sale.isCanceled()) {
+        if (sale.getCanceledByNo() != null || sale.isCanceled()) {
             throw new BusinessException(ErrorCode.INVALID_INPUT, "이미 취소된 매출입니다: " + sale.getSalesNo());
         }
-        periodLockService.assertNotLocked(sale.getSalesDate());
-        boolean before = sale.isCanceled();   // ★바꾸기 전에 읽는다
-        sale.cancel();
-        String note = "매출 취소(" + sale.getSalesNo() + ")"
+        if (sale.getShipmentType() == com.daesung.sales.salestype.entity.ShipmentType.CANCEL) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT,
+                    "취소 행은 다시 취소할 수 없습니다: " + sale.getSalesNo());
+        }
+
+        // ★기본값은 **오늘**. 다만 원 거래일이 아직 오지 않은 건(미래 일자 등록)이면
+        //   오늘로 두면 "팔기 전에 취소"가 되므로 **원 거래일**을 쓴다.
+        LocalDate today = LocalDate.now();
+        LocalDate when = (cancelDate != null) ? cancelDate
+                : (today.isBefore(sale.getSalesDate()) ? sale.getSalesDate() : today);
+        if (when.isBefore(sale.getSalesDate())) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT,
+                    "취소 일자는 원 거래일(" + sale.getSalesDate() + ")보다 앞설 수 없습니다: " + when);
+        }
+        // ★「취소 행의 거래일자」를 본다 — 원 거래일로 보면 열린 달에 넣는데도 막힌다.
+        periodLockService.assertNotLocked(when);
+        periodLockService.assertEntryDateAllowed(when);
+
+        String cancelNo = "I-" + when.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
+                + "-" + sequenceService.next(SequenceService.SEQ_INVOICE);
+        Sale cancelRow = saleRepository.save(Sale.cancelRowOf(sale, cancelNo, when, reason));
+        sale.markCanceledBy(cancelNo);
+
+        String note = "매출 취소(" + sale.getSalesNo() + " → " + cancelNo + ")"
                 + ((reason == null || reason.isBlank()) ? "" : " — 사유: " + reason.trim());
         statusHistoryService.record(StatusEntityType.SALE, sale.getId(), "canceled",
-                before, true, note);
+                false, true, note);
+        statusHistoryService.record(StatusEntityType.SALE, cancelRow.getId(), "created",
+                null, cancelNo, note);
 
         // 위탁정산 매출 취소면 미결원장 복원(settled↔remaining 역산). 감사 결함 수정:
         // 이 처리가 없으면 settled_qty가 좌초되어 재정산 불가·재무/물류 desync.
