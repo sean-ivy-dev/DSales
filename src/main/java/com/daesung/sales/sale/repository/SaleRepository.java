@@ -674,6 +674,21 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
                       @Param("divisions") Collection<String> divisions,
                       @Param("keyword") String keyword);
 
+    /** 출고/반품 조회의 <b>위탁 반품 줄</b> 건수. 목록과 같은 WHERE 를 쓴다. */
+    @Query("select count(cr) from ConsignmentReturn cr join cr.consignmentOut co join co.product cp "
+            + CONSIGN_RETURN_WHERE)
+    long countShippedConsignReturn(@Param("from") LocalDate from,
+                      @Param("to") LocalDate to,
+                      @Param("anyPartner") boolean anyPartner,
+                      @Param("partnerIds") Collection<Long> partnerIds,
+                      @Param("anySchool") boolean anySchool,
+                      @Param("schoolCodes") Collection<String> schoolCodes,
+                      @Param("anyProduct") boolean anyProduct,
+                      @Param("productIds") Collection<Long> productIds,
+                      @Param("anyDivision") boolean anyDivision,
+                      @Param("divisions") Collection<String> divisions,
+                      @Param("keyword") String keyword);
+
     /**
      * 출고/반품 조회에 보일 <b>위탁 미결</b>의 WHERE 절. 목록과 합계가 같은 문자열을 공유한다.
      *
@@ -709,6 +724,34 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
             """;
 
     /**
+     * 출고/반품 조회의 <b>위탁 반품 줄</b> 조건(발주처 2026-12-01).
+     *
+     * <p>★조건을 <b>미결(co)·상품(cp)</b> 기준으로 건다 — 출고 줄과 같은 축이어야
+     * 한 화면에서 같은 필터가 두 줄에 똑같이 먹는다.
+     *
+     * <p>‼️<b>되돌린 반품은 뺀다</b>({@code cr.canceled = false}) — 없던 일이 된 반품이다.
+     *
+     * <p>‼️<b>기간은 반품 처리일</b>({@code cr.processedDate})로 본다. 원 출고일이 아니다 —
+     * 발주처가 "반품 줄의 거래일자는 반품 처리일로"라고 못박았다.
+     */
+    String CONSIGN_RETURN_WHERE = """
+             where cr.canceled = false
+               and (:from is null or cr.processedDate >= :from)
+               and (:to is null or cr.processedDate <= :to)
+               and (:anyPartner = true or co.partner.id in :partnerIds)
+               and (:anySchool = true or co.schoolCode in :schoolCodes)
+               and (:anyProduct = true or cp.id in :productIds)
+               and (:anyDivision = true or coalesce(cp.salesDivision, '') in :divisions)
+               and (:keyword is null or lower(co.partner.name) like :keyword
+                    or lower(cp.name) like :keyword or lower(cp.code) like :keyword
+                    or lower(co.sourceOutNo) like :keyword
+                    or lower(cr.returnNo) like :keyword
+                    or lower(coalesce(co.schoolName, '')) like :keyword)
+               and (coalesce(cp.stockManaged, true) = true
+                    or coalesce(cp.ledgerVisible, true) = true)
+            """;
+
+    /**
      * 출고/반품 조회의 <b>행 목록</b> — 매출과 <b>위탁 미결</b>을 한 번에 페이징한다
      * (10/27 명세 §4-3·§4-4, 프론트 C-3·C-4).
      *
@@ -734,6 +777,10 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
             select 'C' as src, co.id as rid, co.tradeDate as rdate
               from ConsignmentOut co join co.product cp
             """ + CONSIGN_SHIPPED_WHERE + """
+            union all
+            select 'R' as src, cr.id as rid, cr.processedDate as rdate
+              from ConsignmentReturn cr join cr.consignmentOut co join co.product cp
+            """ + CONSIGN_RETURN_WHERE + """
             order by rdate desc, rid desc
             """)
     List<Object[]> searchShippedRows(@Param("from") LocalDate from,

@@ -23,6 +23,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -154,5 +155,43 @@ public class ConsignmentController {
         byte[] xlsx = excel.toXlsx("정산내역서", cols,
                 consignmentService.settlementStatement(fromDate, toDate, partnerId).rows());
         return excel.asDownload(xlsx, "정산내역서.xlsx");
+    }
+
+    @Operation(summary = "위탁 반품 되돌리기", description = """
+            잘못 넣은 **위탁 반품을 되돌린다**(발주처 2026-12-01).
+
+            ‼️**전까지는 되돌릴 길이 없었다.** 반품수량을 잘못 넣으면 재고와 미결 원장이
+            둘 다 움직인 뒤라, 한쪽만 손대면 장부가 갈려 고칠 수가 없었다.
+
+            ### 한 트랜잭션으로 셋을 함께 되돌린다
+            · **재고** — 전표번호(`CR-`)로 묶인 이벤트를 역분개. **되돌린 날짜로 새 줄이 남는다**
+              (원 줄은 지우지 않는다 — 지우면 왜 움직였는지가 사라진다).
+            · **미결 원장** — 총출고 · 반품 · 잔여 · 기정산을 되돌린다.
+            · **이력** — 그 행에 「되돌림」 표시만. **행은 남는다.**
+
+            ### ‼️확정매출분(Case1)이 있던 반품이면
+            그때 만든 **매출 반품 행은 함께 지워지지 않는다**(마감 · 세무가 걸려 있다).
+            응답 `warning` 에 안내가 담기며, 매출은 **[매출 취소]로 따로** 되돌린다.
+
+            ### 거부
+            · 이미 되돌린 반품 · **마감된 달**(반품 처리일 기준)""")
+    @PostMapping("/returns/{returnNo}/undo")
+    public ApiResponse<com.daesung.sales.consignment.dto.ConsignReturnUndoResponse> undoReturn(
+            @Parameter(description = "반품 전표번호", example = "CR-20261201-1")
+            @PathVariable String returnNo,
+            @Parameter(description = "되돌리는 사유(선택). 이력에 남는다")
+            @RequestParam(required = false) String reason) {
+        return ApiResponse.success(consignmentService.undoReturn(returnNo, reason));
+    }
+
+    @Operation(summary = "그 미결의 위탁 반품 이력", description = """
+            한 미결에 들어간 **반품을 한 줄씩** 돌려준다(되돌린 것 포함).
+            화면이 이 목록에 **[되돌리기] 버튼**을 붙인다 — `canceled` 가 true 면 잠근다.""")
+    @GetMapping("/{consignmentOutId}/returns")
+    public ApiResponse<java.util.List<com.daesung.sales.consignment.dto.ConsignReturnHistoryRow>>
+            returnHistory(
+            @Parameter(description = "미결(consignment_out) id", example = "21")
+            @PathVariable Long consignmentOutId) {
+        return ApiResponse.success(consignmentService.returnHistory(consignmentOutId));
     }
 }

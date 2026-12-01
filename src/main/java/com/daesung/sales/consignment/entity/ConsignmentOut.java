@@ -207,4 +207,31 @@ public class ConsignmentOut extends BaseEntity {
             this.status = ConsignmentStatus.OPEN;
         }
     }
+
+    /**
+     * 반품을 <b>되돌린다</b> — {@link #returnUnsold}·{@link #returnSettled} 의 역산
+     * (발주처 2026-12-01 「전용 되돌리기 경로」).
+     *
+     * <p>‼️잘못 넣은 반품을 고칠 길이 없었다. 재고와 미결 원장이 <b>둘 다</b> 움직였으므로
+     * 한쪽만 손대면 장부가 갈린다 — 그래서 되돌리기도 <b>한 트랜잭션</b>이어야 한다.
+     *
+     * @param case2Qty 미정산분으로 되돌렸던 수량(미결 잔여로 다시 돌아간다)
+     * @param case1Qty 확정매출분으로 되돌렸던 수량(정산 수량으로 다시 돌아간다)
+     */
+    public void undoReturn(int case2Qty, int case1Qty) {
+        int qty = case2Qty + case1Qty;
+        this.totalQty += qty;
+        this.returnedQty -= qty;
+        this.remainingQty += case2Qty;
+        this.settledQty += case1Qty;
+        // 상태는 되돌린 뒤의 값으로 **다시 계산**한다 — 되돌리기 전 상태를 기억했다가
+        // 복원하면, 그 사이 다른 정산이 끼어든 경우 틀린 상태로 덮어쓴다.
+        if (this.remainingQty <= 0) {
+            this.status = ConsignmentStatus.CLOSED;
+        } else if (this.settledQty > 0) {
+            this.status = ConsignmentStatus.PARTIAL;
+        } else {
+            this.status = ConsignmentStatus.OPEN;
+        }
+    }
 }

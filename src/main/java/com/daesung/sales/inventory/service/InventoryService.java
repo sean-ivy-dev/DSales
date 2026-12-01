@@ -508,9 +508,15 @@ public class InventoryService {
         int n = 0;
         for (InventoryTxn origin : inventoryTxnRepository.findAllByRefNo(refNo)) {
             int reverseDelta = -origin.getQty();
+            // ★★역분개 행을 **먼저 만든다**. `applyTxnDelta` 의 원자적 UPDATE 가
+            //   영속성 컨텍스트를 비우는데(`clearAutomatically`), 그 뒤에 만들면
+            //   `origin` 이 떨어져 나가 **필드가 null 로 읽힌다**
+            //   — 실제로 `txn_type cannot be null` 로 터졌다(위탁 반품 되돌리기, 2026-12-01).
+            //   값은 같고 **읽는 시점만** 앞당긴 것이라 기존 호출부(폐기·입고 전표 취소)도 그대로다.
+            InventoryTxn reversal =
+                    InventoryTxn.reverseOf(origin, reverseDelta, reverseDate, refNo, memo);
             applyTxnDelta(origin, reverseDelta);
-            inventoryTxnRepository.save(
-                    InventoryTxn.reverseOf(origin, reverseDelta, reverseDate, refNo, memo));
+            inventoryTxnRepository.save(reversal);
             n++;
         }
         return n;

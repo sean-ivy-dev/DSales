@@ -220,6 +220,43 @@ public class Sale extends com.daesung.sales.common.entity.SoftDeletableEntity {
      *
      * @param qty <b>원출고 수량</b>을 넣는다(정산·반품으로 줄어든 잔여가 아니다) — §4-4 그대로.
      */
+    /**
+     * 출고/반품 조회의 <b>위탁 반품 줄</b>(발주처 2026-12-01). 저장하지 않는 <b>표시 전용</b> 객체다.
+     *
+     * <p>★<b>거래일자는 반품 처리일</b>이다 — 원 출고일이 아니다. 발주처가 못박았다.
+     * <p>★<b>수량은 양수로 담는다</b> — 응답({@code SaleResponse.from})이 반품을 음수로 바꾸므로
+     * 여기서 미리 뒤집으면 두 번 뒤집혀 양수로 나간다(10/27 피드백 §3-2, 다른 반품 줄과 같은 규칙).
+     * <p>★<b>금액은 0</b>이다 — 위탁은 정산 시점에 매출이 잡힌다. 반품도 금액을 만들지 않는다
+     * (확정매출분 반품(Case1)은 <b>별도의 매출 반품 행</b>이 따로 생기고, 그 줄에 금액이 붙는다).
+     * <p>★<b>창고는 위탁창고</b>다 — 재고가 「위탁창고 → 물류창고」로 돌아간 출발지를 보인다.
+     */
+    public static Sale forConsignmentReturnView(String returnNo, String sourceOutNo,
+                                                LocalDate processedDate, Partner partner,
+                                                Product product, Integer unitPrice, Integer supplyRate,
+                                                int qty, String schoolCode, String schoolName,
+                                                Warehouse consignWarehouse) {
+        Sale s = new Sale();
+        s.salesNo = returnNo;             // 매출번호 자리에 반품 전표번호(CR-)
+        s.salesDate = processedDate;
+        s.partner = partner;
+        s.product = product;
+        s.tradeClass = (product == null) ? null : product.getSalesDivision();
+        s.salesType = SalesType.CONSIGN_SALES;
+        s.shipmentType = ShipmentType.RETURN;
+        s.salesCategory = SalesCategory.RETURN;
+        s.unitPrice = unitPrice;
+        s.supplyRate = supplyRate;
+        s.qty = qty;
+        s.supplyAmount = 0L;
+        s.tax = 0L;
+        s.totalAmount = 0L;
+        s.schoolCode = schoolCode;
+        s.schoolName = schoolName;
+        s.warehouse = consignWarehouse;
+        s.sourceOutNo = sourceOutNo;      // 어느 출고의 반품인지 역추적
+        return s;
+    }
+
     public static Sale forConsignmentView(String sourceOutNo, LocalDate tradeDate, Partner partner,
                                           Product product, Integer unitPrice, Integer supplyRate,
                                           int qty, String schoolCode, String schoolName,

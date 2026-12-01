@@ -9,7 +9,9 @@ import com.daesung.sales.common.exception.ErrorCode;
 import com.daesung.sales.common.money.Amounts;
 import com.daesung.sales.consignment.dto.ConsignPendingResponse;
 import com.daesung.sales.consignment.dto.ConsignReturnRequest;
+import com.daesung.sales.consignment.dto.ConsignReturnHistoryRow;
 import com.daesung.sales.consignment.dto.ConsignReturnResponse;
+import com.daesung.sales.consignment.dto.ConsignReturnUndoResponse;
 import com.daesung.sales.consignment.dto.SettlementStatementResponse;
 import com.daesung.sales.consignment.dto.ConsignSettleRequest;
 import com.daesung.sales.consignment.dto.ConsignSettleResponse;
@@ -59,6 +61,9 @@ public class ConsignmentService {
     private final com.daesung.sales.product.service.PartnerSupplyRateService partnerSupplyRateService;
     private final com.daesung.sales.inventory.repository.InventoryTxnRepository inventoryTxnRepository;
     private final SequenceService sequenceService;
+    private final com.daesung.sales.common.audit.CurrentAuditor currentAuditor;
+    private final com.daesung.sales.consignment.repository.ConsignmentReturnRepository
+            consignmentReturnRepository;
     private final ConsignmentOutRepository consignmentOutRepository;
     private final ConsignmentSettlementRepository settlementRepository;
     private final SaleRepository saleRepository;
@@ -368,8 +373,14 @@ public class ConsignmentService {
                 int[] split = splitReturn(co, returnQty);
                 case2 = split[0];
                 case1 = split[1];
+                // ★★**화면이 실제로 쓰는 반품 경로가 여기다**(정산 표의 「반품수량」 칸).
+                //   단독 반품(`returnConsignment`)과 **똑같이** 전표번호를 붙이고 이력을 남긴다 —
+                //   한쪽만 남기면 화면으로 넣은 반품이 조회에도 안 나오고 되돌릴 수도 없다.
+                String returnNo = "CR-" + req.salesDate().format(
+                            java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
+                        + "-" + sequenceService.next(SequenceService.SEQ_CONSIGN_RETURN);
                 if (case2 > 0) {
-                    returnUnsoldStock(co, case2, req.salesDate());
+                    returnUnsoldStock(co, case2, req.salesDate(), returnNo);
                     // ★moveStock이 영속성 컨텍스트를 비우므로 이후 co를 다시 읽는다.
                     co = consignmentOutRepository.findById(s.consignmentOutId()).orElseThrow();
                 }
@@ -378,6 +389,8 @@ public class ConsignmentService {
                             s.unitPrice(), s.supplyRate(), s.tax(), s.memo());
                     co = consignmentOutRepository.findById(s.consignmentOutId()).orElseThrow();
                 }
+                consignmentReturnRepository.save(com.daesung.sales.consignment.entity.ConsignmentReturn
+                        .of(returnNo, co, req.salesDate(), case2, case1, s.memo()));
             }
 
             // 잔량은 정산·반품 어느 쪽으로 줄었든 항상 현재값을 담는다.
@@ -541,7 +554,8 @@ public class ConsignmentService {
      * 미정산분 반품 처리 — 위탁창고→물류창고 역-자동이고 + 미결 축소.
      * 정산(settle)과 단독 반품(returnConsignment) 양쪽에서 쓰는 공통 경로다.
      */
-    private MovedBalance returnUnsoldStock(ConsignmentOut co, int returnQty, LocalDate processedDate) {
+    private MovedBalance returnUnsoldStock(ConsignmentOut co, int returnQty, LocalDate processedDate,
+                                           String returnNo) {
         Warehouse mainWh = co.getOriginTxn().getWarehouse();   // 물류창고(출발)
         Warehouse consignWh = consignWarehouseOf(co);           // 위탁창고(도착) — 정산과 같은 경로
 
@@ -566,8 +580,10 @@ public class ConsignmentService {
         //   위탁출고도 같은 규칙이라 위탁창고에 애초에 들어간 적이 없다 —
         //   여기서 옮기려 들면 없는 재고를 빼게 된다(음수재고).
         if (product.isStockManaged()) {
+            // ★전표번호를 함께 넘긴다 — 두 다리(위탁창고 −, 물류창고 +)가 한 전표로 묶인다.
+            //   ‼️전엔 번호 없이 넘겨, 재고 이벤트만 보고는 어느 미결의 반품인지 알 수 없었다.
             inventoryService.moveStock(product, consignWh, mainWh, returnQty,
-                    processedDate, "위탁 반품 역-자동이고");   // 여기서 컨텍스트 clear
+                    processedDate, returnNo, "위탁 반품 역-자동이고");   // 여기서 컨텍스트 clear
         }
 
         return new MovedBalance(
@@ -614,9 +630,16 @@ public class ConsignmentService {
                         coId, co.getRemainingQty(), item.returnQty(), case1);
             }
 
+            // ★반품 전표번호를 **먼저** 만든다 — 재고 이벤트와 이력이 같은 번호로 묶인다.
+            //   ‼️전엔 번호가 없어 ① 조회에 반품 줄을 못 내고 ② 되돌릴 수도 없었다
+            //     (발주처 2026-12-01). `ConsignmentReturn` 주석 참고.
+            String returnNo = "CR-" + req.processedDate().format(
+                        java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
+                    + "-" + sequenceService.next(SequenceService.SEQ_CONSIGN_RETURN);
+
             MovedBalance moved = new MovedBalance(0, 0);
             if (case2 > 0) {
-                moved = returnUnsoldStock(co, case2, req.processedDate());
+                moved = returnUnsoldStock(co, case2, req.processedDate(), returnNo);
                 co = consignmentOutRepository.findById(coId).orElseThrow();
             }
             if (case1 > 0) {
@@ -632,6 +655,10 @@ public class ConsignmentService {
                         inventoryService.balanceOf(pid, consignWhId));
             }
             ConsignmentOut after = consignmentOutRepository.findById(coId).orElseThrow();
+
+            // ★이력 한 행 — 반품 한 번이 한 행이다. 되돌리기·조회 표시가 전부 이 행을 본다.
+            consignmentReturnRepository.save(com.daesung.sales.consignment.entity.ConsignmentReturn
+                    .of(returnNo, after, req.processedDate(), case2, case1, item.memo()));
 
             lines.add(new ConsignReturnResponse.Line(
                     coId, sourceOutNo, productCode, item.returnQty(),
@@ -673,5 +700,85 @@ public class ConsignmentService {
 
     private static long num(Object o) {
         return (o == null) ? 0L : ((Number) o).longValue();
+    }
+
+    /**
+     * 위탁 반품 <b>되돌리기</b>(발주처 2026-12-01 「전용 되돌리기 경로」).
+     *
+     * <p>‼️<b>왜 필요했나.</b> 반품수량을 잘못 넣으면 고칠 길이 없었다.
+     * 재고와 미결 원장이 <b>둘 다</b> 움직여서, 한쪽만 손대면 장부가 갈린다.
+     *
+     * <p>★<b>한 트랜잭션</b>으로 셋을 함께 되돌린다.
+     * <ol>
+     *   <li>재고 — 전표번호({@code CR-}) 로 묶인 이벤트를 역분개한다.
+     *       <b>되돌린 날짜로 새 줄이 남는다</b>(원 줄을 지우지 않는다 — 지우면 왜 움직였는지 사라진다).</li>
+     *   <li>미결 원장 — 총출고·반품·잔여·기정산을 되돌린다({@link ConsignmentOut#undoReturn}).</li>
+     *   <li>이력 — 그 행에 「되돌림」 표시를 남긴다. <b>행은 지우지 않는다.</b></li>
+     * </ol>
+     *
+     * <p>‼️<b>확정매출분(Case1)의 매출 반품 행은 함께 지우지 않는다.</b>
+     * 매출 장부는 마감·세무가 걸려 있어 여기서 손대면 안 된다 — 응답에 안내로 담아
+     * 담당자가 매출 취소로 처리하게 한다.
+     *
+     * <p>‼️<b>행을 잠그고 읽는다</b> — 같은 반품을 둘이 동시에 되돌리면 재고가 두 번 움직인다.
+     */
+    @Transactional
+    public ConsignReturnUndoResponse undoReturn(String returnNo, String reason) {
+        com.daesung.sales.consignment.entity.ConsignmentReturn r =
+                consignmentReturnRepository.findByReturnNoForUpdate(returnNo)
+                        .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND,
+                                "반품 전표를 찾을 수 없습니다: " + returnNo));
+        if (r.isCanceled()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT,
+                    "이미 되돌린 반품입니다: " + returnNo);
+        }
+        periodLockService.assertNotLocked(r.getProcessedDate());
+
+        Long coId = r.getConsignmentOut().getId();
+        int case2 = r.getCase2Qty();
+        int case1 = r.getCase1Qty();
+
+        // ★값을 **먼저 꺼낸다** — 재고 역분개의 원자적 UPDATE 가 영속성 컨텍스트를 비운다.
+        ConsignmentOut co = consignmentOutRepository.findByIdForUpdate(coId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "미결을 찾을 수 없습니다."));
+        String sourceOutNo = co.getSourceOutNo();
+        String productCode = co.getProduct().getCode();
+        Long productId = co.getProduct().getId();
+        Long mainWhId = co.getOriginTxn().getWarehouse().getId();
+        Long consignWhId = consignWarehouseOf(co).getId();
+
+        co.undoReturn(case2, case1);
+        consignmentOutRepository.saveAndFlush(co);
+
+        int reversed = inventoryService.reverseByRefNo(
+                returnNo, LocalDate.now(), "위탁 반품 되돌리기(" + returnNo + ")");
+
+        com.daesung.sales.consignment.entity.ConsignmentReturn saved =
+                consignmentReturnRepository.findByReturnNo(returnNo).orElseThrow();
+        saved.markCanceled(currentAuditor.username(), reason);
+
+        ConsignmentOut after = consignmentOutRepository.findById(coId).orElseThrow();
+        String warning = (case1 > 0)
+                ? "확정매출분 반품 " + case1 + "부가 들어 있었습니다. 그때 만든 **매출 반품 행은 지워지지 않았습니다** — "
+                  + "매출 장부는 [매출 취소]로 따로 되돌려 주세요."
+                : null;
+
+        return new ConsignReturnUndoResponse(
+                returnNo, sourceOutNo, saved.getProcessedDate(), productCode,
+                case2 + case1, case2, case1, reversed,
+                after.getTotalQty(), after.getSettledQty(),
+                after.getReturnedQty(), after.getRemainingQty(),
+                inventoryService.balanceOf(productId, mainWhId),
+                inventoryService.balanceOf(productId, consignWhId),
+                warning);
+    }
+
+    /** 그 미결의 반품 이력(되돌린 것 포함) — 화면이 [되돌리기] 버튼을 붙일 목록. */
+    @Transactional(readOnly = true)
+    public java.util.List<ConsignReturnHistoryRow> returnHistory(Long consignmentOutId) {
+        return consignmentReturnRepository
+                .findByConsignmentOutIdOrderByProcessedDateDescIdDesc(consignmentOutId).stream()
+                .map(ConsignReturnHistoryRow::from)
+                .toList();
     }
 }

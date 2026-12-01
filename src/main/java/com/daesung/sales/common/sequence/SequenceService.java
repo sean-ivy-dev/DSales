@@ -19,6 +19,9 @@ public class SequenceService {
     public static final String SEQ_INVOICE = "seq_invoice_no";
     public static final String SEQ_PURGE = "seq_purge_no";
     public static final String SEQ_CONSIGNMENT = "seq_consignment_no";
+
+    /** CR: 위탁 반품 전표번호(발주처 2026-12-01). 재고 이벤트에도 같은 번호가 찍힌다. */
+    public static final String SEQ_CONSIGN_RETURN = "seq_consign_return_no";
     public static final String SEQ_COLLECTION = "seq_collection_no";
     public static final String SEQ_STOCKTAKE = "seq_stocktake_no";
 

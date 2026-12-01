@@ -140,13 +140,16 @@ public class InventoryTxn extends com.daesung.sales.common.entity.SoftDeletableE
      */
     public static InventoryTxn reverseOf(InventoryTxn origin, int reverseQty,
                                          LocalDate tradeDate, String refNo, String memo) {
+        // ★원본 값은 **게터로** 읽는다. 바이트코드 강화(lazy 필드)가 켜지면 필드를 직접 읽을 때
+        //   null 이 나올 수 있다 — 실제로 `txn_type cannot be null` 로 터졌다
+        //   (위탁 반품 되돌리기, 2026-12-01). 게터는 어느 경우에도 값을 돌려준다.
         InventoryTxn t = new InventoryTxn();
-        t.product = origin.product;
-        t.material = origin.material;
-        t.warehouse = origin.warehouse;
-        t.txnType = origin.txnType;
-        t.shipmentType = origin.shipmentType;
-        t.materialIo = origin.materialIo;
+        t.product = origin.getProduct();
+        t.material = origin.getMaterial();
+        t.warehouse = origin.getWarehouse();
+        t.txnType = origin.getTxnType();
+        t.shipmentType = origin.getShipmentType();
+        t.materialIo = origin.getMaterialIo();
         t.qty = reverseQty;
         t.tradeDate = tradeDate;
         t.refNo = refNo;

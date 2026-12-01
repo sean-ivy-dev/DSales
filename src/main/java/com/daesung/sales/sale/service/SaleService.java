@@ -76,6 +76,8 @@ public class SaleService {
     private final SequenceService sequenceService;
     /** 위탁출고 진입점 재사용(명세 §4-1 · 프론트 C-1). 미결 원장·자동이고는 그쪽 로직 그대로. */
     private final ConsignmentService consignmentService;
+    private final com.daesung.sales.consignment.repository.ConsignmentReturnRepository
+            consignmentReturnRepository;
     private final com.daesung.sales.logistics.service.ShipmentService shipmentService;
     private final com.daesung.sales.school.repository.SchoolRepository schoolRepository;
 
@@ -1684,14 +1686,25 @@ public class SaleService {
                 MultiSelect.isAny(schoolCodes), MultiSelect.orPlaceholder(schoolCodes, "\u0000"),
                 MultiSelect.isAny(productIds), MultiSelect.orPlaceholder(productIds, 0L),
                 MultiSelect.isAny(divisionCodes), MultiSelect.orPlaceholder(divisionCodes, "\u0000"),
+                kw)
+                // ★반품 줄도 **총 건수에 더한다**. 빼먹으면 목록엔 나오는데 페이지 수가 모자라
+                //   마지막 쪽의 반품이 통째로 안 보인다(SQL 페이징이라 화면에서 못 고친다).
+                + saleRepository.countShippedConsignReturn(from, to,
+                MultiSelect.isAny(partnerIds), MultiSelect.orPlaceholder(partnerIds, 0L),
+                MultiSelect.isAny(schoolCodes), MultiSelect.orPlaceholder(schoolCodes, "\u0000"),
+                MultiSelect.isAny(productIds), MultiSelect.orPlaceholder(productIds, 0L),
+                MultiSelect.isAny(divisionCodes), MultiSelect.orPlaceholder(divisionCodes, "\u0000"),
                 kw);
 
         // 페이지 안의 id 만 모아 **한 번에** 읽는다(행마다 읽으면 N+1이다).
         List<Long> saleIds = new ArrayList<>();
         List<Long> consignIds = new ArrayList<>();
+        List<Long> returnIds = new ArrayList<>();
         for (Object[] r : rows) {
             if ("C".equals(r[0])) {
                 consignIds.add(((Number) r[1]).longValue());
+            } else if ("R".equals(r[0])) {
+                returnIds.add(((Number) r[1]).longValue());
             } else {
                 saleIds.add(((Number) r[1]).longValue());
             }
@@ -1700,6 +1713,8 @@ public class SaleService {
         saleRepository.findAllById(saleIds).forEach(x -> saleById.put(x.getId(), x));
         Map<Long, com.daesung.sales.consignment.entity.ConsignmentOut> coById = new HashMap<>();
         consignmentService.findAllByIds(consignIds).forEach(x -> coById.put(x.getId(), x));
+        Map<Long, com.daesung.sales.consignment.entity.ConsignmentReturn> crById = new HashMap<>();
+        consignmentReturnRepository.findAllById(returnIds).forEach(x -> crById.put(x.getId(), x));
 
         // union 이 준 **순서 그대로** 줄을 만든다(일자 내림차순).
         List<Sale> ordered = new ArrayList<>(rows.size());
@@ -1709,6 +1724,11 @@ public class SaleService {
                 var co = coById.get(id);
                 if (co != null) {
                     ordered.add(viewOf(co));
+                }
+            } else if ("R".equals(r[0])) {
+                var cr = crById.get(id);
+                if (cr != null) {
+                    ordered.add(returnViewOf(cr));
                 }
             } else {
                 Sale sale = saleById.get(id);
@@ -1740,6 +1760,21 @@ public class SaleService {
      *
      * <p>수량은 <b>원출고</b>({@code originalQty})다 — 잔여를 쓰면 정산할수록 출고가 줄어든다(§4-4).
      */
+    /**
+     * 위탁 반품 이력 → 출고/반품 조회의 <b>반품 줄</b>(발주처 2026-12-01).
+     *
+     * <p>‼️<b>거래일자는 반품 처리일</b>이다. 원 출고일로 두면 발주처가 10월 줄을 보고
+     * "12월에 반품했는데 왜 10월인가" 하게 된다 — 그래서 못박아 둔 요구다.
+     */
+    private Sale returnViewOf(com.daesung.sales.consignment.entity.ConsignmentReturn cr) {
+        var co = cr.getConsignmentOut();
+        return Sale.forConsignmentReturnView(cr.getReturnNo(), co.getSourceOutNo(),
+                cr.getProcessedDate(), co.getPartner(), co.getProduct(),
+                co.getUnitPrice(), co.getSupplyRate(), cr.getReturnQty(),
+                co.getSchoolCode(), co.getSchoolName(),
+                consignmentService.consignWarehouseOrNull(co));
+    }
+
     private Sale viewOf(com.daesung.sales.consignment.entity.ConsignmentOut co) {
         return Sale.forConsignmentView(co.getSourceOutNo(), co.getTradeDate(), co.getPartner(),
                 co.getProduct(), co.getUnitPrice(), co.getSupplyRate(), co.getOriginalQty(),
