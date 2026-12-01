@@ -46,11 +46,12 @@ class DirectMaterialConsumeIntegrationTest extends IntegrationTestSupport {
     private Long setProduct;    // 세트 + 자재 직접연결 (출고 때 깎이면 안 된다)
     private Long matSingle;
     private Long matSet;
+    private Long supplier;
 
     @BeforeAll
     void seed() {
         token();
-        Long supplier = createId("/masters/clients",
+        supplier = createId("/masters/clients",
                 Map.of("code", "DMS" + SFX, "name", "인쇄소", "type", "NORMAL"));
         partner = createId("/masters/clients",
                 Map.of("code", "DMP" + SFX, "name", "자재검증 거래처", "type", "NORMAL"));
@@ -81,13 +82,22 @@ class DirectMaterialConsumeIntegrationTest extends IntegrationTestSupport {
                     "items", List.of(Map.of("materialId", m, "qty", 1_000))))
                     .path("success").asBoolean()).as("자재 입고").isTrue();
         }
-        for (Long p : List.of(single, setProduct)) {
-            assertThat(post("/stock/inbound", Map.of(
-                    "processedDate", "2087-01-05", "supplierClientId", supplier,
-                    "destinationWarehouseId", warehouse,
-                    "items", List.of(Map.of("productId", p, "qty", 500, "unitCost", 1_000))))
-                    .path("success").asBoolean()).isTrue();
-        }
+        // ★**단품은 도서 입고**로 재고를 만든다 — 단품은 조립 대상이 아니라 이 길뿐이다.
+        //   (그래서 단품은 자재가 붙어 있어도 도서 입고를 막지 않는다, 발주처 2026-12-01 3-(1))
+        assertThat(post("/stock/inbound", Map.of(
+                "processedDate", "2087-01-05", "supplierClientId", supplier,
+                "destinationWarehouseId", warehouse,
+                "items", List.of(Map.of("productId", single, "qty", 500, "unitCost", 1_000))))
+                .path("success").asBoolean()).as("단품 도서 입고").isTrue();
+
+        // ★★**세트는 조립으로** 재고를 만든다(F-37 32쪽 — "SET 재고는 조립·해체로만 증감").
+        //   ‼️전엔 여기서도 도서 입고를 썼는데, 그 길이 막혔다 —
+        //     자재와 도서를 **둘 다** 넣어 재고가 두 벌이 되던 것이 발주처 실사용에서 터졌다
+        //     (자재 12종 1,000 + 도서 1,000 + 조립 800 → SET 1,800).
+        assertThat(post("/stock/bom", Map.of(
+                "processedDate", "2087-01-05", "warehouseId", warehouse,
+                "direction", "ASSEMBLE", "parentProductId", setProduct, "workQty", 500))
+                .path("success").asBoolean()).as("세트 조립").isTrue();
     }
 
     private Long book(String code, boolean isSet) {
@@ -191,5 +201,47 @@ class DirectMaterialConsumeIntegrationTest extends IntegrationTestSupport {
         JsonNode rows = data(get("/stock/materials?materialId=" + materialId
                 + "&warehouseId=" + warehouse));
         return rows.isEmpty() ? 0 : rows.get(0).path("qty").asInt();
+    }
+
+    /**
+     * ★★<b>자재로 관리하는 세트·회차 도서는 도서 입고를 막는다</b>
+     * (발주처 2026-12-01 3-(1), F-37 32쪽 6번 "입고 등록은 자재 단위").
+     *
+     * <p>‼️<b>막지 않아 실제로 터졌다.</b> 발주처가 같은 물건을 두 번 넣었다 —
+     * 자재 12종 × 1,000 <b>그리고</b> 도서 SET·1~4회 × 1,000. 거기에 조립 800 을 더해
+     * <b>SET 재고가 1,800</b> 이 됐다(기대 800). 재고 축이 상품과 자재로 갈려 서로를 모른다.
+     *
+     * <p>‼️<b>단품은 막지 않는다</b> — 조립 대상이 아니라 입고를 막으면 재고를 만들 길이 없다.
+     */
+    @Test
+    @DisplayName("★★자재 연결된 **세트**는 도서 입고 거부 — **단품은 그대로 된다**")
+    void 세트_도서입고_차단() {
+        // 세트: 자재가 걸려 있으므로 도서 입고가 막힌다
+        JsonNode blocked = post("/stock/inbound", Map.of(
+                "processedDate", "2087-02-01", "supplierClientId", supplier,
+                "destinationWarehouseId", warehouse,
+                "items", List.of(Map.of("productId", setProduct, "qty", 10, "unitCost", 1_000))));
+        assertThat(blocked.path("success").asBoolean())
+                .as("‼️막히지 않으면 자재와 도서가 **두 벌**로 쌓인다: %s", blocked).isFalse();
+        assertThat(blocked.path("error").path("code").asText())
+                .isEqualTo("BOOK_INBOUND_BLOCKED_BY_MATERIAL");
+        assertThat(blocked.path("error").path("message").asText())
+                .as("무엇을 해야 하는지 알려 준다").contains("세트 조립/해체");
+
+        // 단품: 자재가 붙어 있어도 도서 입고가 된다 — 다른 길이 없다
+        // ‼️**자기 상품을 새로 만든다.** `single` 은 다른 테스트가 **세트의 회차로 등록**해
+        //   (「직접 연결이 세트 구성회차보다 먼저다」) 실행 순서에 따라 회차 도서가 된다 —
+        //   그걸 쓰면 테스트가 순서에 따라 깨진다.
+        Long solo = book("DMS" + SFX, false);
+        assertThat(post("/masters/products/" + solo + "/materials",
+                Map.of("materialId", matSingle, "qtyPerSet", 2)).path("success").asBoolean())
+                .as("단품 자재연결").isTrue();
+
+        JsonNode ok = post("/stock/inbound", Map.of(
+                "processedDate", "2087-02-01", "supplierClientId", supplier,
+                "destinationWarehouseId", warehouse,
+                "items", List.of(Map.of("productId", solo, "qty", 10, "unitCost", 1_000))));
+        assertThat(ok.path("success").asBoolean())
+                .as("‼️단품까지 막으면 그 재고를 만들 길이 아예 사라진다: %s", ok).isTrue();
     }
 }

@@ -106,6 +106,8 @@ public class InventoryService {
                     .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND,
                             "상품이 없습니다. id=" + item.productId()));
 
+            assertBookInboundAllowed(product);
+
             int delta = sign * item.qty();
             Integer purchaseRate = checkPurchaseRate(req.inboundType(), item.purchaseRate(), product);
             Long unitCost = unitCostOf(item.unitCost(), purchaseRate, product);
@@ -1431,5 +1433,46 @@ public class InventoryService {
                     product.getId(), warehouse.getId(), balance, delta);
         }
         return balance;
+    }
+
+    /**
+     * <b>자재로 관리하는 도서는 도서 입고를 막는다</b>(발주처 2026-12-01 3-(1), F-37 32쪽 6번).
+     *
+     * <p>‼️<b>왜 필요했나.</b> 32쪽 기준은 "입고 등록은 <b>자재 단위</b>"인데 도서 입고가 열려 있어,
+     * 발주처가 <b>같은 물건을 두 번</b> 넣었다(자재 12종 × 1,000 + 도서 SET·1~4회 × 1,000).
+     * 그 바람에 조립 800 을 더해 <b>SET 재고가 1,800</b> 이 됐다 — 기대는 800 이었다.
+     * 재고 축이 <b>상품</b>과 <b>자재</b>로 갈려 있어 서로를 모르기 때문이다.
+     *
+     * <p>★★<b>막는 대상은 「세트」와 「그 세트의 회차 도서」뿐이다</b>(발주처 문구 그대로).
+     * 그 둘은 입고 말고도 재고를 만들 길이 있다 — 세트는 <b>조립</b>, 회차는 <b>자재 잔여</b>.
+     *
+     * <p>‼️<b>단품은 막지 않는다.</b> 단품에 자재를 직접 붙인 경우가 있는데
+     * (단품 「자재 연결」 탭), 단품은 조립 대상이 아니라 <b>입고를 막으면 그 재고를 만들 길이
+     * 아예 사라진다.</b> 처음에 "자재 연결이 있으면 전부 막기"로 짰다가
+     * 기존 테스트(`DirectMaterialConsumeIntegrationTest`)가 그것을 잡아냈다.
+     *
+     * <p>★<b>자재 연결이 없는 도서는 그대로</b> 둔다(발주처 3-(4)) — 대부분의 교재가 그렇다.
+     * <p>★<b>입고만</b> 막는다. 이고는 창고 간 이동이라 축이 갈리지 않고,
+     * 폐기·실사는 이미 있는 재고를 정리하는 일이라 막으면 정리할 길이 없어진다.
+     *
+     * <p>‼️<b>이미 들어간 재고는 건드리지 않는다</b> — 앞으로의 입고만 막는다.
+     */
+    private void assertBookInboundAllowed(Product product) {
+        // ① 세트 — 자재가 걸려 있으면 조립으로만 만든다
+        int asSet = product.isSet() ? materialBomRepository.findBySet(product.getId()).size() : 0;
+        // ② 회차 도서 — 어느 세트의 회차로 자재가 걸려 있으면 그 자재 잔여에서 산출한다
+        int asRound = materialBomRepository.findByRoundProductId(product.getId()).size();
+        if (asSet == 0 && asRound == 0) {
+            return;
+        }
+        String what = (asSet > 0) ? "세트" : "회차 도서";
+        String how = (asSet > 0)
+                ? "세트 재고는 [세트 조립/해체]로 만듭니다."
+                : "회차 재고는 그 회차 자재 잔여에서 나옵니다.";
+        throw new BusinessException(ErrorCode.BOOK_INBOUND_BLOCKED_BY_MATERIAL,
+                "이 도서는 자재로 관리하는 " + what + "입니다(자재 "
+                        + (asSet > 0 ? asSet : asRound) + "건 연결). "
+                        + "(" + product.getCode() + " " + product.getName() + ") "
+                        + "[입고/대체 등록(물류) > 자재 입고]에서 자재를 입고하세요. " + how);
     }
 }
