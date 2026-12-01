@@ -145,7 +145,7 @@ public class SaleController {
                       거래라 매출에는 없다. '무상+입고'를 고르면 무상은 정상 조회된다.
                       단 **입고·폐기만** 골랐다면 남는 조건이 없어 **빈 결과**다.
                     · `tradeClasses`와 `salesCategories`를 같이 주면 **교집합**이다(별개 축이라 둘 다 만족).""")
-    @GetMapping
+    @GetMapping({"", "/shipped"})
     public ApiResponse<PageResponse<SaleResponse>> list(
             @Parameter(description = "시작일(yyyy-MM-dd). `fromDate`로 보내도 된다")
             @RequestParam(required = false)
@@ -223,7 +223,8 @@ public class SaleController {
                     가릴 수 없다 — 소급해 채우면 없던 의도를 만드는 것이라 그대로 둔다.""")
             @RequestParam(defaultValue = "false") boolean shippedOnly,
             @Parameter(description = "취소건 포함 여부(기본 false)") @RequestParam(defaultValue = "false") boolean includeCanceled,
-            @ParameterObject PageRequestDto pageReq) {
+            @ParameterObject PageRequestDto pageReq,
+            jakarta.servlet.http.HttpServletRequest request) {
         return ApiResponse.success(saleService.search(either(startDate, fromDate), either(endDate, toDate),
                 MultiSelect.merge(salesCategory, salesCategories),
                 MultiSelect.merge(tradeClass, tradeClasses),
@@ -231,8 +232,24 @@ public class SaleController {
                 MultiSelect.merge(partnerId, partnerIds),
                 MultiSelect.merge(warehouseId, warehouseIds),
                 schoolCodes, divisions, productIds, partnerSchools, salesChannels, keyword,
-                tradeSeq, shippedOnly, couponCount,
+                tradeSeq, shippedOnly(shippedOnly, request), couponCount,
                 includeCanceled, pageReq.toPageable(SALE_SORTS)));
+    }
+
+    /**
+     * ★<b>`/sales/shipped` 로 들어오면 출고/반품 조회</b>로 고정한다.
+     *
+     * <p>두 화면(통합 매출 조회 · 출고/반품 조회)은 <b>같은 조회</b>를 파라미터 하나로 가른다.
+     * 그런데 권한은 <b>경로</b>로 판정하므로, 경로가 같으면 <b>권한을 나눌 수 없었다</b> —
+     * 사용자/권한 관리에서 출고/반품 조회를 켜면 통합 매출 조회까지 함께 켜졌다
+     * (발주처 2026-11-30: 물류에는 출고/반품 조회만 열고 싶다).
+     *
+     * <p>‼️<b>핸들러를 복제하지 않는다.</b> 조건이 스무 개가 넘어, 복제하면 한쪽만 고쳐져
+     * <b>두 화면의 숫자가 갈린다.</b> 같은 코드가 두 경로를 받고 경로로만 가른다.
+     */
+    private static boolean shippedOnly(boolean param, jakarta.servlet.http.HttpServletRequest request) {
+        return param || (request != null && request.getRequestURI() != null
+                && request.getRequestURI().contains("/sales/shipped"));
     }
 
     @Operation(summary = "통합 매출 조회 엑셀 다운로드(12p)",
@@ -247,7 +264,7 @@ public class SaleController {
 
                     ‼️브라우저에서 `<a href>`로 이 주소를 열면 **인증 헤더가 실리지 않아 401**이다.
                     fetch로 토큰을 붙여 받은 뒤 파일로 저장해야 한다(개발팀 점검 2026-09-09 P0-5).""")
-    @GetMapping("/export")
+    @GetMapping({"/export", "/shipped/export"})
     public ResponseEntity<byte[]> exportSales(
             @Parameter(description = "시작일(yyyy-MM-dd). `fromDate`로 보내도 된다")
             @RequestParam(required = false)
@@ -288,7 +305,9 @@ public class SaleController {
             @RequestParam(required = false) Integer tradeSeq,
             @Parameter(description = "출고/반품 조회 전용(조회와 동일) — 매출만·창고없음·특강을 뺀다")
             @RequestParam(defaultValue = "false") boolean shippedOnly,
-            @RequestParam(defaultValue = "false") boolean includeCanceled) {
+            @RequestParam(defaultValue = "false") boolean includeCanceled,
+            jakarta.servlet.http.HttpServletRequest request) {
+        shippedOnly = shippedOnly(shippedOnly, request);
         List<Col> cols = List.of(
                 new Col("등록번호", "entryNo"), new Col("순번", "entrySeq"),
                 new Col("거래순번", "tradeSeq"),
@@ -347,7 +366,7 @@ public class SaleController {
 
                     지금까지는 화면이 전량을 받아 더했다 — 1~10월 27,187건에 **약 4분**이 걸려
                     1만 건이 넘으면 소계를 못 붙였다. DB 가 세면 한 번이면 끝난다.""")
-    @GetMapping("/group-totals")
+    @GetMapping({"/group-totals", "/shipped/group-totals"})
     public ApiResponse<List<GroupTotalResponse>> groupTotals(
             @Parameter(description = "묶는 단위 — PARTNER(기본) · DATE · PRODUCT(도서별)",
                     example = "PARTNER")
@@ -375,7 +394,9 @@ public class SaleController {
             @RequestParam(required = false) Integer tradeSeq,
             @Parameter(description = "출고/반품 조회 전용 — 매출만·창고없음·특강을 뺀다")
             @RequestParam(defaultValue = "false") boolean shippedOnly,
-            @RequestParam(defaultValue = "false") boolean includeCanceled) {
+            @RequestParam(defaultValue = "false") boolean includeCanceled,
+            jakarta.servlet.http.HttpServletRequest request) {
+        shippedOnly = shippedOnly(shippedOnly, request);
         return ApiResponse.success(saleService.groupTotals(groupBy, fromDate, toDate,
                 salesCategories, tradeClasses, shipmentTypes, partnerIds, warehouseIds,
                 schoolCodes, divisions, productIds, partnerSchools, salesChannels,
