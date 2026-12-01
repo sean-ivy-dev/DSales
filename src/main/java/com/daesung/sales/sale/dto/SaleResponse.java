@@ -139,6 +139,13 @@ public record SaleResponse(
         java.time.LocalDateTime createdAt,
 
         @Schema(description = """
+                **등록자**(발주처 2026-12-01). 물류 계정은 **자기가 등록한 반품만** 고칠 수 있어,
+                화면이 남의 줄은 버튼을 **미리 잠그고** 누가 넣었는지 보여 줘야 한다.
+                ‼️이 칸이 없어 화면이 눌러 보기 전에는 알 수가 없었다.
+                이관분은 비거나 `system` 이다.""")
+        String createdBy,
+
+        @Schema(description = """
                 ★**마지막으로 고친 시각.** 같은 건을 양쪽에서 고쳤는지 보는 칸이다
                 (발주처 2026-11-26 ④ "양쪽에서 고친 경우 어느 쪽을 남기나").""")
         java.time.LocalDateTime updatedAt,
@@ -241,7 +248,7 @@ public record SaleResponse(
                 s.getMemo(),
                 // ★등록·수정 시각 — 거래일자와 다르다. "일자는 10월인데 11월에 입력한 건"을
                 //   가려내는 칸이다(발주처 2026-11-26 12/10 차이분).
-                s.getCreatedAt(), s.getUpdatedAt(),
+                s.getCreatedAt(), s.getCreatedBy(), s.getUpdatedAt(),
                 // ★조회에는 재고 경고가 없다 — 수정·삭제·취소 응답에서 withWarnings 로 붙인다.
                 null);
     }
@@ -281,6 +288,6 @@ public record SaleResponse(
                 o.warehouseId(), o.warehouseName(),
                 o.salesChannel(), o.orderChannel(), o.orderChannelName(), o.entryNo(),
                 o.entrySeq(), o.tradeSeq(), o.onlySales(), o.amountOverridden(), o.memo(),
-                o.createdAt(), o.updatedAt(), w);
+                o.createdAt(), o.createdBy(), o.updatedAt(), w);
     }
 }
