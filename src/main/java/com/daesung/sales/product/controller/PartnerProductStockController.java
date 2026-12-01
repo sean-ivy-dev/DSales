@@ -4,6 +4,7 @@ import com.daesung.sales.common.response.ApiResponse;
 import com.daesung.sales.dealer.dto.DealerStockCutoverSettingResponse;
 import com.daesung.sales.dealer.dto.DealerStockCutoverSettingUpdateRequest;
 import com.daesung.sales.dealer.service.DealerStockService;
+import com.daesung.sales.product.dto.PartnerProductStockAdminRow;
 import com.daesung.sales.product.dto.PartnerProductStockSeedBulkRequest;
 import com.daesung.sales.product.dto.PartnerProductStockSeedResult;
 import io.swagger.v3.oas.annotations.Operation;
@@ -32,6 +33,23 @@ import org.springframework.web.bind.annotation.RestController;
 public class PartnerProductStockController {
 
     private final DealerStockService dealerStockService;
+
+    @Operation(summary = "[관리자] 특약점 재고현황 저장 행 전체",
+            description = """
+                    **지금 저장돼 있는 행 전부**를 거래처 · 도서와 함께 돌려준다.
+                    시작값을 넣기 **전 · 후를 숫자로 대조**하는 용도다.
+
+                    ‼️**이 조회가 없었다.** 재고현황을 읽는 길이 **특약점 사이트 전용** 하나뿐이라,
+                    거래처는 자기 것을 볼 수 있어도 **관리자가 전체를 볼 수가 없었다**
+                    (PM 2026-12-01: 「전 · 후 대조용 관리자 조회를 넣어 주세요」).
+
+                    ★**`stockUpdatedOn` 을 보라.** 값이 있으면 **특약점이 직접 넣은 행**이고,
+                    비어 있으면 이관 · 시딩으로만 생긴 행이다.
+                    시작값으로 덮기 전에 **특약점이 넣은 행이 있는지** 이 칸으로 가린다.""")
+    @GetMapping
+    public ApiResponse<java.util.List<PartnerProductStockAdminRow>> list() {
+        return ApiResponse.success(dealerStockService.listAllForAdmin());
+    }
 
     @Operation(summary = "재고현황 이관 베이스라인 일괄 시딩",
             description = "DSRE 등 레거시 매입·반품·재고 누적값을 partner_product_stock 이관 "

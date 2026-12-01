@@ -292,4 +292,17 @@ public class DealerStockService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.PARTNER_NOT_LINKED,
                         "매출 거래처 연결이 되어 있지 않습니다: " + partnerCode));
     }
+
+    /**
+     * [관리자] 저장된 재고현황 <b>전체</b> — 시작값 적재 전·후 대조용.
+     *
+     * <p>‼️특약점 사이트 조회는 <b>거래처 하나</b>만 본다. 관리자가 전체를 볼 길이 없어
+     * 「넣기 전에 무엇이 들어 있었나」를 확인할 수가 없었다(PM 2026-12-01).
+     */
+    @Transactional(readOnly = true)
+    public List<com.daesung.sales.product.dto.PartnerProductStockAdminRow> listAllForAdmin() {
+        return stockRepository.findAllForAdmin().stream()
+                .map(com.daesung.sales.product.dto.PartnerProductStockAdminRow::from)
+                .toList();
+    }
 }
