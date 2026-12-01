@@ -32,6 +32,13 @@ public record ShippingUpdateRequest(
                 기본값은 **화면이** CJ대한통운으로 미리 선택해 보낸다(10/31 §2).""",
                 example = "CJ")
         CourierCompany courierName,
+        @Schema(description = """
+                **우편번호**(발주처 2026-12-01 3번). 비우면 기존 값 유지.
+                ‼️특약점이 주문 뒤 배송지 수정을 요청해도 **고칠 길이 없었다** —
+                특약점 사이트는 수량만 고칠 수 있고 DSRE2 에서도 못 고친다.""",
+                example = "06234") String zipCode,
+        @Schema(description = "**배송지 주소**. 비우면 기존 값 유지", example = "서울시 강남구 …")
+        String address,
         @Schema(description = "송장번호", example = "123456789012") String trackingNo
 ) {
 }

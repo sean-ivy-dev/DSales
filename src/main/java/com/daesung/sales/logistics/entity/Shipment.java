@@ -331,8 +331,23 @@ public class Shipment extends BaseEntity {
      * 발송구분·수령인 입력(26p). null인 항목은 건드리지 않는다 —
      * 발송구분만 고치려다 수령인이 지워지면 택배가 누구에게 가는지 알 수 없게 된다.
      */
+    /**
+     * 담당자 정보를 고친다. {@code null} 인 칸은 <b>그대로 둔다</b>(부분 수정).
+     *
+     * <p>★<b>배송지(우편번호·주소)도 여기서 고친다</b>(발주처 2026-12-01 3번 승인).
+     * ‼️전엔 저장은 되는데 <b>고칠 길이 없었다</b> — 특약점이 주문 뒤 배송지 수정을
+     * 요청해도 특약점 사이트에서는 수량만 바뀌고, DSRE2 에서도 못 고쳤다.
+     * ‼️{@code fillAddressIfBlank} 와 다르다 — 그건 <b>비어 있을 때만</b> 채운다.
+     * 여기서는 <b>값이 있어도 덮어쓴다</b>(담당자가 고치려는 것이므로).
+     */
     public void updateDelivery(DeliveryType deliveryType, String receiverName, String receiverPhone,
-                               String receiverEmail) {
+                               String receiverEmail, String zipCode, String address) {
+        if (zipCode != null) {
+            this.zipCode = zipCode;
+        }
+        if (address != null) {
+            this.address = address;
+        }
         if (deliveryType != null) {
             this.deliveryType = deliveryType;
         }

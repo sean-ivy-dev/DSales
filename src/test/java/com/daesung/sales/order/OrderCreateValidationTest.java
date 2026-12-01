@@ -45,7 +45,10 @@ class OrderCreateValidationTest {
         CurrentAuditor auditor = mock(CurrentAuditor.class);
         when(auditor.username()).thenReturn("tester");
         when(gateway.createOrder(any(), anyString())).thenReturn(777);
-        service = new OrderService(gateway, history, auditor,
+        service = new OrderService(gateway,
+                // ★DSRE 사본 쓰기 허용 — 이 단위테스트는 등록 로직 자체를 본다.
+                //   운영 기본값은 **막음**이고, 그 기본값은 DsreOrderWriteBlockTest 가 고정한다.
+                new com.daesung.sales.order.config.OrderWriteProperties(true), history, auditor,
                 mock(com.daesung.sales.sale.repository.SaleRepository.class),
                 mock(com.daesung.sales.product.repository.ProductRepository.class),
                 mock(com.daesung.sales.sale.service.SaleService.class),

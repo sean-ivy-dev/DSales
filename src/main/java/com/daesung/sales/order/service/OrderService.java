@@ -42,6 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class OrderService {
 
     private final DsreGateway dsreGateway;
+    private final com.daesung.sales.order.config.OrderWriteProperties orderWriteProperties;
     private final StatusHistoryService statusHistoryService;
     private final com.daesung.sales.common.audit.CurrentAuditor currentAuditor;
     private final com.daesung.sales.sale.repository.SaleRepository saleRepository;
@@ -241,6 +242,7 @@ public class OrderService {
      */
     @Transactional
     public OrderCreateResponse create(OrderCreateRequest req) {
+        assertDsreWriteAllowed("등록");
         List<NewOrder.ClassLine> classes = new ArrayList<>();
         int subjectLines = 0;
         long totalQty = 0;
@@ -422,6 +424,7 @@ public class OrderService {
      */
     @Transactional
     public ItemResult delete(int reqCd, String reason) {
+        assertDsreWriteAllowed("삭제");
         DsreOrderRow order = dsreGateway.findOrder(reqCd)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND,
                         "주문이 없습니다. reqCd=" + reqCd));
@@ -475,4 +478,24 @@ public class OrderService {
         return out;
     }
 
+
+    /**
+     * DSRE 사본에 <b>직접 쓰는</b> 주문 등록·삭제를 막는다(발주처 2026-12-01 2번).
+     *
+     * <p>‼️[+ 신규 주문 등록]으로 넣은 주문은 <b>바로 위 주문 조회에도 안 보인다</b> —
+     * 쓰는 곳은 DSRE 사본인데 조회는 우리 매출 DB를 읽기 때문이다. 물류 작업요청서에도
+     * 올라오지 않고, <b>다음 사본 갱신 때 사라진다.</b>
+     *
+     * <p>★설정({@code daesung.order.dsre-write-enabled})으로 다시 열 수 있다 —
+     * 운영 DSRE 직접 연결 때 쓴다. <b>기본은 막음</b>이다.
+     */
+    private void assertDsreWriteAllowed(String what) {
+        if (orderWriteProperties.allowDsreWrite()) {
+            return;
+        }
+        throw new BusinessException(ErrorCode.ORDER_CREATE_DISABLED,
+                "주문 " + what + "은 [매출 등록]을 쓰세요. "
+                        + "이 창은 DSRE 사본에 기록돼 주문 조회·작업요청서에 보이지 않고, "
+                        + "다음 사본 갱신 때 사라집니다.");
+    }
 }

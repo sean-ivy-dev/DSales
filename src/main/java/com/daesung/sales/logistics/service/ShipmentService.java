@@ -492,9 +492,22 @@ public class ShipmentService {
     @Transactional
     public List<DsreStateSync> updateShipping(Long shipmentId, ShippingUpdateRequest req) {
         Shipment s = getOrThrow(shipmentId);
+        // ★배송지는 **바꾸기 전 값을 먼저 읽어** 이력에 남긴다(발주처 2026-12-01 3번).
+        //   ‼️특약점 주문의 배송지가 바뀌면 "누가 언제 어디로 바꿨나"가 남아야 한다 —
+        //     물건이 엉뚱한 곳으로 가면 그 기록이 유일한 단서다.
+        String zipBefore = s.getZipCode();
+        String addrBefore = s.getAddress();
+
         s.updateShipping(req.boxCount(), req.sentDate(), req.sendMemo());
         s.updateDelivery(req.deliveryType(), req.receiverName(), req.receiverPhone(),
-                req.receiverEmail());
+                req.receiverEmail(), req.zipCode(), req.address());
+
+        if (changed(zipBefore, s.getZipCode()) || changed(addrBefore, s.getAddress())) {
+            statusHistoryService.record(StatusEntityType.SHIPMENT, s.getId(), "address",
+                    nz(zipBefore) + " " + nz(addrBefore),
+                    nz(s.getZipCode()) + " " + nz(s.getAddress()),
+                    "배송지 변경");
+        }
         // ‼️가드는 updateDelivery **뒤**에 둔다 — 같은 요청에서 발송구분을 택배로 바꾸면서
         //   송장을 함께 넣을 수 있어야 한다(바뀐 뒤의 값으로 판단).
         if (hasTrackingInput(req.courierName(), req.trackingNo())) {
@@ -1044,5 +1057,13 @@ public class ShipmentService {
                     return s;
                 })
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "발송 건이 없습니다. id=" + id));
+    }
+
+    private static boolean changed(String before, String after) {
+        return after != null && !java.util.Objects.equals(before, after);
+    }
+
+    private static String nz(String v) {
+        return (v == null) ? "" : v;
     }
 }

@@ -67,7 +67,10 @@ class OrderWithSaleTest {
         when(saleRepository.findBySalesNo(anyString())).thenReturn(Optional.empty());
 
         shipmentService = mock(com.daesung.sales.logistics.service.ShipmentService.class);
-        service = new OrderService(gateway, history, auditor, saleRepository,
+        service = new OrderService(gateway,
+                // ★DSRE 사본 쓰기 허용 — 이 단위테스트는 등록 로직 자체를 본다.
+                //   운영 기본값은 **막음**이고, 그 기본값은 DsreOrderWriteBlockTest 가 고정한다.
+                new com.daesung.sales.order.config.OrderWriteProperties(true), history, auditor, saleRepository,
                 productRepository, saleService, shipmentService);
     }
 
