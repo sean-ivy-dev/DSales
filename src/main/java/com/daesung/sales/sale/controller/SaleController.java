@@ -448,6 +448,62 @@ public class SaleController {
         return ApiResponse.success(saleService.deleteEntry(entryNo, ReasonRequest.reasonOf(req)));
     }
 
+    @Operation(summary = "[물류] 본인이 등록한 반품 줄 수정",
+            description = """
+                    물류 계정이 **자기가 등록한 반품 줄**의 수량·정가·공급률 등을 고친다.
+                    본문·동작은 `PATCH /sales/{id}`(매출 수정)와 **똑같다**.
+
+                    ‼️**왜 경로가 따로 있나** — 반품 등록은 `/sales/return-inbound`(물류 쓰기 허용)인데
+                    수정·삭제·취소가 `/sales/**`(통합 매출 조회와 같은 칸, 물류 닫힘)로 떨어져
+                    「반품은 매출이라 매출 편집 권한이 있어야 한다」로 **막혀 있었다**
+                    (발주처 시험 2026-12-01). 경로를 갈라 **반품만** 열고 통합 매출 조회는 닫아 둔다.
+
+                    **더 걸리는 검사 2개**
+                    · **반품 줄만** — 출고유형이 반품이 아니면 403
+                    · **본인이 등록한 줄만** — 등록자가 다르면 403 (**관리자는 예외**)
+
+                    마감·발송상태·위탁정산 거부는 `PATCH /sales/{id}` 와 **똑같이** 걸린다.""")
+    @PatchMapping("/return-inbound/{id:\\d+}")
+    public ApiResponse<SaleResponse> updateOwnReturn(
+            @PathVariable Long id,
+            @Valid @RequestBody com.daesung.sales.sale.dto.SaleUpdateRequest req) {
+        return ApiResponse.success(saleService.updateOwnReturn(id, req));
+    }
+
+    @Operation(summary = "[물류] 본인이 등록한 반품 줄 삭제(마감 前)",
+            description = """
+                    물류 계정이 **자기가 등록한 반품 줄**을 지운다(논리삭제).
+                    동작·응답은 `DELETE /sales/{id}` 와 **똑같다** — 재고 경고도 같이 돌려준다.
+
+                    **더 걸리는 검사**: 반품 줄만 · 본인이 등록한 줄만(관리자 예외).
+
+                    ‼️**마감된 달은 거부된다.** 발주처 요청 「마감된 달은 삭제 대신 취소」와 달리
+                    **취소도 마감을 막는다** — 마감 숫자가 바뀌기 때문이다.
+                    마감 후 반품을 되돌리려면 **마감을 다시 열어야** 한다(발주처 확인 대상).""")
+    @DeleteMapping("/return-inbound/{id:\\d+}")
+    public ApiResponse<java.util.List<com.daesung.sales.inventory.dto.StockWarning>> deleteOwnReturn(
+            @PathVariable Long id,
+            @Valid @RequestBody(required = false) com.daesung.sales.logistics.dto.ReasonRequest req) {
+        return ApiResponse.success(saleService.deleteOwnReturnWithWarnings(
+                id, com.daesung.sales.logistics.dto.ReasonRequest.reasonOf(req)));
+    }
+
+    @Operation(summary = "[물류] 본인이 등록한 반품 줄 취소",
+            description = """
+                    물류 계정이 **자기가 등록한 반품 줄**을 취소한다(행은 남고 취소 표시 + 재고 역분개).
+                    동작은 `POST /sales/{id}/cancel` 과 **똑같다**.
+
+                    **더 걸리는 검사**: 반품 줄만 · 본인이 등록한 줄만(관리자 예외).
+
+                    ‼️**마감된 달은 취소도 거부된다**(위 삭제 설명 참고).""")
+    @PostMapping("/return-inbound/{id:\\d+}/cancel")
+    public ApiResponse<SaleResponse> cancelOwnReturn(
+            @PathVariable Long id,
+            @Parameter(description = "취소 사유(선택). 상태변경 이력에 남는다.")
+            @RequestParam(required = false) String reason) {
+        return ApiResponse.success(saleService.cancelOwnReturn(id, reason));
+    }
+
     @Operation(summary = "매출 엑셀 업로드(표준양식 일괄등록)",
             description = "표준양식 엑셀(12컬럼: 거래일자·거래처코드·학교코드·분류코드·도서코드·회차·정가·공급률·수량·금액·구분·메모)을 "
                     + "매출 원장으로 일괄 등록. 상품=분류+도서 조합, 정가·공급률 미입력 시 도서·거래처단가 자동조회, 공급률 0.75는 75로 정규화. "

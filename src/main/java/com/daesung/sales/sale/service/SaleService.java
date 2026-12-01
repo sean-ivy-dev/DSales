@@ -1912,4 +1912,73 @@ public class SaleService {
                 ? null : salesDivisionRepository.findByCode(code).orElse(null);
     }
 
+
+    // ─────────────────────────────────────────────────────────────────────
+    // 물류 계정의 반품 줄 고치기 (발주처 2026-12-01)
+    // ─────────────────────────────────────────────────────────────────────
+
+    /**
+     * 반품 줄인지 · 본인이 등록한 줄인지 확인한다.
+     *
+     * <p>‼️<b>물류 계정이 자기가 등록한 반품을 고칠 수 없었다.</b>
+     * 반품 등록은 `/sales/return-inbound`(물류 쓰기 허용)인데 수정·삭제·취소는
+     * `/sales/**`(=통합 매출 조회와 같은 칸, 물류 닫힘)로 떨어져
+     * 「반품은 매출이라 매출 편집 권한이 있어야 한다」로 막혔다(발주처 시험 2026-12-01).
+     *
+     * <p>그래서 <b>반품 전용 경로</b>를 따로 두고, 그 경로에 이 검사를 건다 —
+     * 경로를 가르는 것만으로는 <b>물류가 남의 매출까지</b> 고칠 수 있게 된다.
+     *
+     * <ul>
+     *   <li><b>반품 줄만</b> — 출고유형이 RETURN 이 아니면 거부. 일반 매출을 이 경로로 못 고친다.</li>
+     *   <li><b>본인이 등록한 줄만</b> — `created_by` 가 지금 로그인 사용자여야 한다
+     *       (발주처: 「본인이 등록한 반품 줄에 한해」).</li>
+     *   <li><b>관리자는 예외</b> — 담당자가 퇴사·부재일 때 손댈 길이 없으면 안 된다.</li>
+     * </ul>
+     *
+     * <p>마감·발송상태·위탁정산 검사는 <b>기존 경로와 똑같이</b> 그대로 걸린다 —
+     * 여기서 다시 구현하지 않는다(규칙이 두 곳으로 갈리면 경로마다 결과가 달라진다).
+     */
+    private void assertOwnReturnLine(Sale sale) {
+        if (sale.getShipmentType() != com.daesung.sales.salestype.entity.ShipmentType.RETURN) {
+            throw new BusinessException(ErrorCode.FORBIDDEN,
+                    "이 경로로는 반품 줄만 고칠 수 있습니다. 반품이 아닌 매출은 [통합 매출 조회]에서 처리하세요.");
+        }
+        if (currentAuditor.hasRole("ADMIN")) {
+            return;
+        }
+        String me = currentAuditor.username();
+        String owner = sale.getCreatedBy();
+        if (owner == null || !owner.equals(me)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN,
+                    "본인이 등록한 반품만 고칠 수 있습니다. 이 줄의 등록자는 "
+                            + (owner == null ? "알 수 없음" : owner) + " 입니다.");
+        }
+    }
+
+    private Sale requireSale(Long id) {
+        return saleRepository.findById(id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "매출을 찾을 수 없습니다."));
+    }
+
+    /** [물류] 본인이 등록한 반품 줄 수정 — 검사만 더하고 {@link #update}를 그대로 쓴다. */
+    @Transactional
+    public SaleResponse updateOwnReturn(Long id, com.daesung.sales.sale.dto.SaleUpdateRequest req) {
+        assertOwnReturnLine(requireSale(id));
+        return update(id, req);
+    }
+
+    /** [물류] 본인이 등록한 반품 줄 삭제 — 검사만 더하고 {@link #deleteWithWarnings}를 그대로 쓴다. */
+    @Transactional
+    public List<com.daesung.sales.inventory.dto.StockWarning> deleteOwnReturnWithWarnings(
+            Long id, String reason) {
+        assertOwnReturnLine(requireSale(id));
+        return deleteWithWarnings(id, reason);
+    }
+
+    /** [물류] 본인이 등록한 반품 줄 취소 — 검사만 더하고 {@link #cancel}을 그대로 쓴다. */
+    @Transactional
+    public SaleResponse cancelOwnReturn(Long id, String reason) {
+        assertOwnReturnLine(requireSale(id));
+        return cancel(id, reason);
+    }
 }

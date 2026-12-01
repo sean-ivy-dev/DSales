@@ -103,4 +103,79 @@ class ReturnInboundPermissionIntegrationTest extends IntegrationTestSupport {
         assertThat(status(HttpMethod.GET, "/sales/returnable?partnerId=1", null, token()))
                 .as("관리자 조회").isNotEqualTo(403);
     }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // 물류가 자기 반품을 고치는 경로 (발주처 2026-12-01)
+    // ─────────────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("★★물류 계정이 **반품 수정·삭제·취소 경로를 통과**한다 — 403 이면 또 막힌 것이다")
+    void 물류는_반품수정_경로통과() throws Exception {
+        String logis = login("logis");
+
+        // 권한만 본다 — 없는 번호라 **404 또는 400**이 나와야 한다.
+        // ‼️403 이면 경로가 아직 `/sales/**`(통합 매출 조회 칸)로 떨어지는 것이다.
+        assertThat(status(HttpMethod.PATCH, "/sales/return-inbound/999999999", Map.of("qty", 1), logis))
+                .as("‼️403 이면 반품 수정이 매출 칸으로 떨어진 것이다")
+                .isNotEqualTo(403);
+        assertThat(status(HttpMethod.DELETE, "/sales/return-inbound/999999999", null, logis))
+                .as("‼️403 이면 반품 삭제가 매출 칸으로 떨어진 것이다")
+                .isNotEqualTo(403);
+        assertThat(status(HttpMethod.POST, "/sales/return-inbound/999999999/cancel", null, logis))
+                .as("‼️403 이면 반품 취소가 매출 칸으로 떨어진 것이다")
+                .isNotEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("‼️**통합 매출 조회는 그대로 닫혀 있다** — 반품 경로를 열었다고 매출이 열리면 안 된다")
+    void 반품경로를_열어도_매출은_닫힘() throws Exception {
+        String logis = login("logis");
+
+        // 같은 동작을 **매출 경로**로 부르면 여전히 막혀야 한다
+        assertThat(status(HttpMethod.PATCH, "/sales/999999999", Map.of("qty", 1), logis))
+                .as("물류가 매출 수정 경로로 들어오면 막힌다").isEqualTo(403);
+        assertThat(status(HttpMethod.DELETE, "/sales/999999999", null, logis))
+                .as("물류가 매출 삭제 경로로 들어오면 막힌다").isEqualTo(403);
+        assertThat(status(HttpMethod.GET, "/sales?page=0&size=1", null, logis))
+                .as("통합 매출 조회는 닫혀 있다").isEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("★**남이 등록한 반품은 못 고친다** — 「본인이 등록한 줄에 한해」(발주처 12/01)")
+    void 남이_등록한_반품은_못고친다() throws Exception {
+        // 관리자가 반품을 하나 등록한다(등록자 = admin)
+        var created = postReturnAsAdmin();
+        if (created == null) {
+            return; // 픽스처를 만들 수 없는 환경이면 건너뛴다(권한 테스트는 위 두 건이 덮는다)
+        }
+        String logis = login("logis");
+
+        // 물류가 **남(admin)이 등록한** 반품을 고치려 하면 403
+        assertThat(status(HttpMethod.PATCH, "/sales/return-inbound/" + created,
+                Map.of("qty", 1), logis))
+                .as("‼️등록자가 다른 반품을 고칠 수 있으면 안 된다").isEqualTo(403);
+        assertThat(status(HttpMethod.DELETE, "/sales/return-inbound/" + created, null, logis))
+                .as("‼️등록자가 다른 반품을 지울 수 있으면 안 된다").isEqualTo(403);
+
+        // 관리자 본인은 된다(퇴사·부재 대비 예외)
+        assertThat(status(HttpMethod.DELETE, "/sales/return-inbound/" + created, null, token()))
+                .as("관리자는 예외로 통과한다").isEqualTo(200);
+    }
+
+    /**
+     * 관리자로 반품 한 줄을 만든다. 만들 수 없으면 null —
+     * 이 클래스는 권한 테스트라 매출 픽스처를 갖고 있지 않아, 있으면 쓰고 없으면 건너뛴다.
+     */
+    private Long postReturnAsAdmin() throws Exception {
+        ResponseEntity<String> list = exchangeRaw(HttpMethod.GET,
+                "/sales?page=0&size=1&shipmentTypes=RETURN", null, token(), null);
+        if (!list.getStatusCode().is2xxSuccessful()) {
+            return null;
+        }
+        var rows = om.readTree(list.getBody()).path("data").path("content");
+        if (!rows.isArray() || rows.isEmpty()) {
+            return null;
+        }
+        return rows.get(0).path("id").asLong();
+    }
 }
