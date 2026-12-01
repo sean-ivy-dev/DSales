@@ -37,7 +37,17 @@ public record SchoolResponse(
 
         @io.swagger.v3.oas.annotations.media.Schema(description = """
                 관리대상 여부 `Y`/`N`. `N` 이면 **응시현황 집계에서 빠진다**(레거시가 거르는 조건).""")
-        String manageYn
+        String manageYn,
+
+        @io.swagger.v3.oas.annotations.media.Schema(description = """
+                **등록 일시 · 등록자**(발주처 2026-12-01 3-(3)). 목록 칸으로 쓴다.
+                ‼️**가져오기로 들어온 학교는 등록자가 비거나 `system`** 이다 —
+                사람이 넣은 행과 동기화로 들어온 행을 이 칸으로 가린다.""")
+        java.time.LocalDateTime createdAt,
+        String createdBy,
+        @io.swagger.v3.oas.annotations.media.Schema(description = "마지막으로 고친 때 · 고친 사람")
+        java.time.LocalDateTime updatedAt,
+        String updatedBy
 ) {
     public static SchoolResponse from(School s) {
         return new SchoolResponse(s.getId(), s.getSchoolCode(), s.getCustCode(), s.getCustName(),
@@ -46,6 +56,7 @@ public record SchoolResponse(
                 s.getCls1ClassCnt(), s.getCls1StudentCnt(),
                 s.getCls2ClassCnt(), s.getCls2StudentCnt(),
                 s.getCls3ClassCnt(), s.getCls3StudentCnt(),
-                s.getManageYn());
+                s.getManageYn(),
+                s.getCreatedAt(), s.getCreatedBy(), s.getUpdatedAt(), s.getUpdatedBy());
     }
 }

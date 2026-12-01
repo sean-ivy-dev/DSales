@@ -380,4 +380,50 @@ class ProductHardDeleteIntegrationTest extends IntegrationTestSupport {
         assertThat(get("/masters/products/" + parent + "/bom").path("data").path("components").size())
                 .isEqualTo(1);
     }
+
+    /**
+     * ★★<b>자재가 연결된 세트는 구성을 풀 수 없다</b>(발주처 2026-12-01 3-(2)).
+     *
+     * <p>구성을 풀면 그 세트는 단품이 되는데, <b>회차에 걸린 자재와 공통 자재</b>가 그대로 남아
+     * 어느 상품에도 매달리지 않은 연결이 된다. 그 상태로는 자재 수불부·작업비가
+     * 무엇을 보고 세는지 알 수 없다.
+     *
+     * <p>‼️발주처가 <b>"공통 자재 포함"</b>을 콕 집었다 — 회차 자재만 보면 공통이 남는다.
+     */
+    @Test
+    @DisplayName("★★자재가 연결된 세트는 구성 비우기 거부 — 공통 자재도 함께 본다")
+    void 자재_연결되면_구성못푼다() {
+        Long parent = book("HDG1" + SFX);
+        Long child = book("HDG2" + SFX);
+
+        assertThat(put("/masters/products/" + parent + "/bom", Map.of(
+                "components", List.of(Map.of("childProductId", child, "ratio", 1))))
+                .path("success").asBoolean()).isTrue();
+
+        // 공통 자재 하나를 건다(회차 지정 없음 = 공통)
+        Long material = createId("/masters/materials", Map.of(
+                "code", "HDG3" + SFX, "name", "구성가드 시험 OMR", "materialType", "OMR"));
+        assertThat(post("/masters/products/" + parent + "/materials", Map.of(
+                "materialId", material, "qtyPerSet", 1, "perRound", false))
+                .path("success").asBoolean()).isTrue();
+
+        // ‼️재고는 0 이다 — 재고 가드가 아니라 **자재 가드**로 막혀야 한다
+        JsonNode blocked = del("/masters/products/" + parent + "/bom");
+        assertThat(blocked.path("success").asBoolean())
+                .as("‼️자재가 걸린 채 풀리면 어디에도 매달리지 않은 연결이 남는다: %s", blocked)
+                .isFalse();
+        assertThat(blocked.path("error").path("code").asText())
+                .as("재고 가드와 **다른 코드**여야 한다 — 사유가 다르면 문구도 달라야 한다")
+                .isEqualTo("BOM_MATERIAL_LINKED");
+        assertThat(blocked.path("error").path("message").asText())
+                .as("공통 자재임을 알려 준다").contains("공통 자재");
+
+        // 자재를 풀면 구성도 풀린다
+        JsonNode links = get("/masters/products/" + parent + "/materials");
+        long bomId = links.path("data").path("rows").get(0).path("id").asLong();
+        assertThat(del("/masters/products/" + parent + "/materials/" + bomId)
+                .path("success").asBoolean()).isTrue();
+        assertThat(del("/masters/products/" + parent + "/bom").path("success").asBoolean())
+                .as("자재를 푼 뒤에는 풀린다").isTrue();
+    }
 }

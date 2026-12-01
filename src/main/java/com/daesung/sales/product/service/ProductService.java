@@ -40,6 +40,7 @@ public class ProductService {
     private final MasterChangeLogService masterChangeLogService;
     private final BomItemRepository bomItemRepository;
     private final CurrentAuditor currentAuditor;
+    private final com.daesung.sales.material.repository.MaterialBomRepository materialBomRepository;
     private final com.daesung.sales.inventory.repository.InventoryRepository inventoryRepository;
     private final SalesDivisionRepository salesDivisionRepository;
     private final SalesDivisionService salesDivisionService;
@@ -343,6 +344,24 @@ public class ProductService {
                     "세트 재고 " + remain + "부가 남아 있어 구성을 풀 수 없습니다. "
                             + "(" + target.getCode() + " " + target.getName() + ") "
                             + "먼저 해체하거나 재고를 모두 소진한 뒤 다시 시도하세요.");
+        }
+
+        // ‼️**자재가 연결돼 있으면 막는다**(발주처 2026-12-01 3-(2)).
+        //   구성을 풀면 그 세트는 단품이 되는데, **회차에 걸린 자재와 공통 자재**가 그대로 남아
+        //   어느 상품에도 매달리지 않은 연결이 된다. 그 상태로는 자재 수불부·작업비가
+        //   무엇을 보고 세는지 알 수 없다.
+        //
+        //   ★**공통 자재까지 함께 본다** — 발주처가 "공통 자재 포함"을 콕 집었다.
+        //   ★재고 가드와 **따로** 둔다 — 사유가 다르면 문구도 달라야 한다.
+        java.util.List<com.daesung.sales.material.entity.MaterialBom> materialLinks =
+                materialBomRepository.findBySet(parentId);
+        if (!materialLinks.isEmpty()) {
+            long common = materialLinks.stream().filter(b -> b.getRoundProduct() == null).count();
+            throw new BusinessException(ErrorCode.BOM_MATERIAL_LINKED,
+                    "자재 " + materialLinks.size() + "건이 연결돼 있어 구성을 풀 수 없습니다"
+                            + (common > 0 ? "(그중 공통 자재 " + common + "건)" : "") + ". "
+                            + "(" + target.getCode() + " " + target.getName() + ") "
+                            + "[도서관리 > 자재 연결]에서 자재를 먼저 푼 뒤 다시 시도하세요.");
         }
 
         bomItemRepository.softDeleteByParentId(parentId, LocalDateTime.now(), currentAuditor.username());

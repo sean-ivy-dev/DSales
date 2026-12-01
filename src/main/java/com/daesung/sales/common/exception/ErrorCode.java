@@ -46,6 +46,7 @@ public enum ErrorCode {
      * 조립해 둔 세트의 구성을 지우면 <b>그 재고를 되돌릴 길이 사라진다.</b>
      */
     BOM_STOCK_REMAINS(HttpStatus.CONFLICT, "세트에 재고가 남아 있어 구성을 풀 수 없습니다."),
+    BOM_MATERIAL_LINKED(HttpStatus.CONFLICT, "자재가 연결돼 있어 구성을 풀 수 없습니다."),   // 발주처 2026-12-01 3-(2)
     RETURN_EXCEEDS(HttpStatus.CONFLICT, "반품 수량이 출고 잔여를 초과했습니다."),   // ✝️경고로만
     OVER_SETTLEMENT(HttpStatus.CONFLICT, "정산 수량이 미결 잔여를 초과했습니다."),  // ✝️경고로만
     // 같은 Idempotency-Key 의 요청이 아직 처리 중이거나, 저장된 응답을 복원하지 못한 경우.
