@@ -57,6 +57,25 @@ public class Material extends SoftDeletableEntity {
     @Column(length = 200)
     private String memo;
 
+    /**
+     * 분류코드. ★<b>도서 분류를 그대로</b> 쓴다(products.cat_code) — 발주처 2026-12-02 확정.
+     *
+     * <p>공통 자재(OMR·교사용라벨)는 특정 분류에 속하지 않아 {@link #COMMON_CAT_CODE}를 쓴다.
+     * <p>‼️<b>비울 수 있다</b> — 기존 54종은 빈 칸이 정상이고 자동으로 채우지 않는다.
+     */
+    @Column(name = "cat_code", length = 20)
+    private String catCode;
+
+    /** 분류명. 고른 그 시점의 이름을 <b>찍어 둔다</b> — 분류표가 바뀌어도 당시 이름이 남는다. */
+    @Column(name = "cat_name", length = 100)
+    private String catName;
+
+    /** 공통 자재의 분류코드. 도서 분류에는 없는 값이라 겹치지 않는다(도서 분류는 연도+영문). */
+    public static final String COMMON_CAT_CODE = "COMMON";
+
+    /** 공통 자재의 분류명. */
+    public static final String COMMON_CAT_NAME = "공통";
+
     public static Material create(String code, String name, MaterialType type, String memo) {
         Material m = new Material();
         m.code = code;
@@ -65,6 +84,23 @@ public class Material extends SoftDeletableEntity {
         m.useYn = true;
         m.memo = memo;
         return m;
+    }
+
+    /**
+     * 분류를 정한다. <b>코드를 빈 문자열로 주면 지운다</b>(거래처구분과 같은 세 갈래 규칙) —
+     * null = 그대로, "" = 비우기, 값 = 그 분류로.
+     */
+    public void changeCategory(String catCode, String catName) {
+        if (catCode == null) {
+            return;
+        }
+        if (catCode.isBlank()) {
+            this.catCode = null;
+            this.catName = null;
+            return;
+        }
+        this.catCode = catCode;
+        this.catName = catName;
     }
 
     /** 수정. 코드는 바꾸지 않는다 — BOM 매칭이 참조하는 식별자다. */

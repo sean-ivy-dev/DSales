@@ -43,7 +43,13 @@ public record LogisCostBulkRequest(
                 작업구분(PACKTYPE) — 미지정이면 유지. **등록된 작업구분이어야 한다**
                 (개별 수정 경로와 같은 기준 — 예전엔 벌크에만 검증이 없어 경로마다 다르게 굴었다).
                 ⚠️작업구분이 서로 다른 행을 함께 선택하면 거부된다(아래 설명 참고).""", example = "1")
-        @Positive Integer packtype
+        @Positive Integer packtype,
+
+        @Schema(description = """
+                사유(**선택** — 발주처 2026-12-02 확정). 적어 두면 단가 수정 이력에 함께 남아
+                「왜 이 값으로 바꿨나」를 뒤에서 되짚을 수 있다.""",
+                example = "발주처 시험 수정값", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String reason
 ) {
     /** 바꿀 항목이 하나도 없으면 무의미한 요청이다(전 건을 훑고 아무것도 안 한다). */
     public boolean hasNoField() {

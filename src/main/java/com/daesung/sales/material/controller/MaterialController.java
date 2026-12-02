@@ -50,8 +50,30 @@ public class MaterialController {
     public ApiResponse<List<MaterialResponse>> list(
             @Parameter(description = "자재구분 필터") @RequestParam(required = false) MaterialType materialType,
             @Parameter(description = "사용여부 필터") @RequestParam(required = false) Boolean useYn,
-            @Parameter(description = "검색어(자재코드·자재명)") @RequestParam(required = false) String keyword) {
-        return ApiResponse.success(materialService.search(materialType, useYn, keyword));
+            @Parameter(description = "검색어(자재코드·자재명)") @RequestParam(required = false) String keyword,
+            @Parameter(description = """
+                    분류코드 **다중선택**. 미지정이면 전부. 선택지는 `GET /masters/materials/categories`.
+                    ‼️**`__NONE__`** 를 섞으면 **분류가 빈 자재**도 함께 낸다 —
+                    기존 54종을 찾아 분류를 채워 넣는 작업이 이 조회로 이뤄진다.""")
+            @RequestParam(required = false) List<String> catCodes) {
+        return ApiResponse.success(materialService.search(materialType, useYn, keyword, catCodes));
+    }
+
+    @Operation(summary = "자재 분류 선택지",
+            description = """
+                    자재 등록·수정에서 고르는 **분류 목록**. 발주처 2026-12-02 확정.
+
+                    ★**도서 분류를 그대로** 내린다 — 자재 전용 분류표를 따로 만들지 않는다
+                    (관리 화면이 하나 더 생기고, 같은 분류가 두 표로 갈린다).
+
+                    ‼️정렬은 **「공통」 → 연도 내림차순 → 연도 없는 것**이다 —
+                    담당자가 쓰는 분류는 거의 최신 연도라, 코드순으로 내리면 2007년부터 훑어야 한다.
+
+                    ‼️맨 위 **`COMMON`(「공통」)** 은 OMR·교사용라벨처럼 **여러 세트에 공통으로 쓰는
+                    자재**용이다. 도서 분류에 없는 값이라 겹치지 않는다.""")
+    @GetMapping("/materials/categories")
+    public ApiResponse<List<com.daesung.sales.material.dto.MaterialCategoryOption>> categories() {
+        return ApiResponse.success(materialService.categories());
     }
 
     @Operation(summary = "자재 등록",

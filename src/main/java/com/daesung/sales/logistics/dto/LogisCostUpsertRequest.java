@@ -19,6 +19,12 @@ public record LogisCostUpsertRequest(
                 작업구분 관리(`/masters/work-types`)를 단일 기준으로 삼는다.
                 모르는 값이면 400과 함께 사용 가능한 목록을 돌려준다.""", example = "1")
         @NotNull @Positive Integer packtype,
-        @Schema(description = "여분포함(Y/N)", example = "Y") @NotNull @Pattern(regexp = "[YN]") String bSpare
+        @Schema(description = "여분포함(Y/N)", example = "Y") @NotNull @Pattern(regexp = "[YN]") String bSpare,
+
+        @Schema(description = """
+                사유(**선택** — 발주처 2026-12-02 확정). 적어 두면 단가 수정 이력에 함께 남아
+                「왜 이 값으로 바꿨나」를 뒤에서 되짚을 수 있다.""",
+                example = "발주처 시험 수정값", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String reason
 ) {
 }

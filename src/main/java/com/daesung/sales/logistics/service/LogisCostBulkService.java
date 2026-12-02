@@ -25,6 +25,7 @@ import org.springframework.stereotype.Service;
 public class LogisCostBulkService {
 
     private final DsreGateway dsreGateway;
+    private final LogisRateHistoryService historyService;
 
     public LogisCostBulkResult bulkUpdate(LogisCostBulkRequest req) {
         if (req.hasNoField()) {
@@ -43,6 +44,10 @@ public class LogisCostBulkService {
         assertSamePackType(found);
 
         // 2단계: 반영. 지정하지 않은 항목은 기존 값을 그대로 쓴다(빈 칸이 0으로 덮이면 단가가 0이 된다).
+        //
+        // ‼️**묶음 번호를 하나 매긴다**(9번 ②) — 일괄 반영은 한 번에 수백 줄의 이력이 생겨,
+        //   번호 없이 남기면 화면에서 「2026-11-23 일괄 반영(312줄)」로 접어 보일 수가 없다.
+        String batchNo = "BULK-" + java.time.LocalDateTime.now().toString().replace(':', '-');
         int changed = 0;
         int unchanged = 0;
         for (LogisCostRate cur : found) {
@@ -61,6 +66,9 @@ public class LogisCostBulkService {
             }
             dsreGateway.upsertLogisCost(cur.dtlCd(), paper, omr, etc, label, basic, trade,
                     packtype, cur.bSpare());
+            // `cur` 가 바로 **바꾸기 전 값**이다(1단계에서 읽어 둔 것) — 다시 읽지 않는다.
+            historyService.recordRateChange(cur.dtlCd(), cur, paper, omr, etc, label, basic, trade,
+                    packtype, cur.bSpare(), LogisRateHistoryService.SRC_BULK, batchNo, req.reason());
             changed++;
         }
         return new LogisCostBulkResult(req.dtlCds().size(), changed, unchanged, notFound);

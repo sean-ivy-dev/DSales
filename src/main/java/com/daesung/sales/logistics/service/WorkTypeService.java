@@ -41,6 +41,7 @@ public class WorkTypeService {
      * DSRE가 필요한 것은 일괄 반영과 사용중 판정뿐이다.
      */
     private final org.springframework.beans.factory.ObjectProvider<DsreGateway> dsreGatewayProvider;
+    private final LogisRateHistoryService historyService;
     private final CurrentAuditor currentAuditor;
     private final ProductLogisRateService productLogisRateService;
 
@@ -141,7 +142,10 @@ public class WorkTypeService {
         // ① 매출프로그램 상품 단가(우리 DB) — DSRE 연동과 무관하게 항상 반영한다.
         //    ‼️이걸 빼면 버튼 하나가 **절반만** 반영한다. 담당자는 기준단가를 바꾸고 눌렀는데
         //    우리 상품 단가만 옛값으로 남아 있는 줄 모른다.
-        int[] ours = productLogisRateService.applyWorkType(w.getPackType(), dryRun);
+        // ‼️일괄이므로 **묶음 번호를 하나** 매긴다 — 우리 단가·DSRE 단가가 같은 묶음으로 묶인다.
+        String batchNo = dryRun ? null
+                : "WORKTYPE-" + java.time.LocalDateTime.now().toString().replace(':', '-');
+        int[] ours = productLogisRateService.applyWorkType(w.getPackType(), dryRun, batchNo);
 
         // ② DSRE 시행 단가 — 연동이 꺼져 있으면 건너뛴다(막지 않는다).
         //    예전엔 여기서 400을 던져, DSRE가 없는 환경에서는 ①까지 통째로 불가능했다.
@@ -160,6 +164,11 @@ public class WorkTypeService {
                 if (!dryRun) {
                     gateway.upsertLogisCost(r.dtlCd(), w.getPaper(), w.getOmr(), w.getEtc(),
                             w.getLabel(), w.getBasic(), w.getTrade(), w.getPackType(), r.bSpare());
+                    // 9번 ② — `r` 이 바꾸기 전 값이다(목록에서 읽어 둔 것). 한 묶음으로 남긴다.
+                    historyService.recordRateChange(r.dtlCd(), r, w.getPaper(), w.getOmr(),
+                            w.getEtc(), w.getLabel(), w.getBasic(), w.getTrade(), w.getPackType(),
+                            r.bSpare(), LogisRateHistoryService.SRC_WORK_TYPE, batchNo,
+                            "작업구분 기준단가 반영: " + w.getName());
                 }
             }
         }

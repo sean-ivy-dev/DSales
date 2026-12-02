@@ -51,6 +51,7 @@ public class LogisticsController {
     private final com.daesung.sales.common.excel.ExcelExportUtil excel;
     private final com.daesung.sales.logistics.service.WorkTypeService workTypeService;
     private final LogisCostBulkService logisCostBulkService;
+    private final com.daesung.sales.logistics.service.LogisRateHistoryService logisRateHistoryService;
     /** 단독 상품(수불부노출 Y) 회수 작업비 — DSRE 축에 없는 몫. */
     private final com.daesung.sales.logistics.service.StandaloneLogisCostService
             standaloneLogisCostService;
@@ -348,9 +349,16 @@ public class LogisticsController {
             @Parameter(description = "시행코드(DTL_CD)", example = "10") @PathVariable int dtlCd,
             @Valid @RequestBody LogisCostUpsertRequest req) {
         workTypeService.assertRegisteredPackType(req.packtype());
+        // ‼️**바꾸기 전 값을 먼저 읽는다** — upsert 뒤에 읽으면 이전 값이 이미 사라져 있다.
+        //   이 한 줄이 없어서 「1006 · 3566 이 왜 달라졌나」를 되짚을 수 없었다(9번 ②).
+        var before = dsreGateway.findLogisCost(dtlCd).orElse(null);
         dsreGateway.upsertLogisCost(dtlCd, req.paper(), req.omr(), req.etc(), req.label(),
                 req.basic(), req.trade(), req.packtype(), req.bSpare());
         workTypeService.markOverride(dtlCd);
+        logisRateHistoryService.recordRateChange(dtlCd, before, req.paper(), req.omr(), req.etc(),
+                req.label(), req.basic(), req.trade(), req.packtype(), req.bSpare(),
+                com.daesung.sales.logistics.service.LogisRateHistoryService.SRC_MANUAL,
+                null, req.reason());
         return ApiResponse.success(null);
     }
 
@@ -410,7 +418,45 @@ public class LogisticsController {
             description = "회수 단가(dtl_cd=0 특수행)의 PAPER/OMR/ETC 수정. 없으면 생성. 근거: 레거시 회수단가 수정.")
     @PutMapping("/rates/return")
     public ApiResponse<Void> updateReturnRate(@Valid @RequestBody ReturnRateRequest req) {
+        // 회수도 같은 규칙 — 바꾸기 전 값을 먼저 읽는다(시행코드 0 특수행).
+        var before = dsreGateway.findLogisCost(0).orElse(null);
         dsreGateway.updateReturnRate(req.paper(), req.omr(), req.etc());
+        logisRateHistoryService.recordReturnRateChange(before, req.paper(), req.omr(), req.etc(),
+                req.reason());
         return ApiResponse.success(null);
+    }
+
+    @Operation(summary = "★사본 갱신 전 — 단가 전량 찍기",
+            description = """
+                    DSRE2 사본을 갈아끼우기 **전에** 단가 전량을 우리 DB 에 찍어 둔다. 9번 ②.
+
+                    ‼️**사본 갱신은 우리 앱을 거치지 않는다** — 운영 덤프를 통째로 부어 넣으므로
+                    그 순간 아무 기록도 남지 않는다. 시행코드 **1006 · 3566** 이 소리 없이
+                    되돌아간 것이 그래서다.
+
+                    갱신 절차는 **이것 → 갱신 → `POST /rates/replica-diff`** 순서로 부른다.""")
+    @PostMapping("/rates/replica-snapshot")
+    public ApiResponse<com.daesung.sales.logistics.service.LogisRateHistoryService.SnapshotResult>
+            takeRateSnapshot() {
+        return ApiResponse.success(logisRateHistoryService.takeSnapshot(dsreGateway.listLogisCosts()));
+    }
+
+    @Operation(summary = "★사본 갱신 후 — 달라진 줄을 이력에 남기기",
+            description = """
+                    가장 최근 스냅샷과 **지금 값**을 비교해 달라진 줄만
+                    출처 **`REPLICA_REFRESH`(사본 갱신)** 로 이력에 남긴다. 9번 ②.
+
+                    ★**사라진 시행코드도 남긴다** — 사본 갱신으로 단가 줄이 통째로 없어지는 일이
+                    실제로 있었다(1006 · 3566). 그때는 「단가 줄 자체: 있음 → (없음)」으로 남는다.
+                    새로 생긴 줄도 같은 방식으로 남는다.
+
+                    ‼️스냅샷이 없으면 아무것도 남기지 않는다(비교 기준이 없다).""")
+    @PostMapping("/rates/replica-diff")
+    public ApiResponse<com.daesung.sales.logistics.service.LogisRateHistoryService.DiffResult>
+            diffRateSnapshot(
+            @Parameter(description = "사유(선택). 예: 2026-12-07 사본 갱신")
+            @RequestParam(required = false) String reason) {
+        return ApiResponse.success(logisRateHistoryService.diffAgainstLatestSnapshot(
+                dsreGateway.listLogisCosts(), reason));
     }
 }

@@ -16,6 +16,8 @@ public record MaterialResponse(
                 물류 작업비 단가 키. 해설지(ANSWER_SHEET)는 **시험지(EXAM_PAPER)** 로 접힌다 —
                 해설지 단가는 신설하지 않는다는 발주처 확정 때문이다.""")
         MaterialType rateKey,
+        @Schema(description = "분류코드. 고르지 않았으면 비어 있다(기존 자재는 빈 칸이 정상)") String catCode,
+        @Schema(description = "분류명. 공통 자재는 「공통」") String catName,
         @Schema(description = "사용여부") boolean useYn,
         @Schema(description = "비고") String memo
 ) {
@@ -32,6 +34,7 @@ public record MaterialResponse(
 
     public static MaterialResponse from(Material m) {
         return new MaterialResponse(m.getId(), m.getCode(), m.getName(), m.getMaterialType(),
-                label(m.getMaterialType()), m.getMaterialType().rateKey(), m.isUseYn(), m.getMemo());
+                label(m.getMaterialType()), m.getMaterialType().rateKey(),
+                m.getCatCode(), m.getCatName(), m.isUseYn(), m.getMemo());
     }
 }

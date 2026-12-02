@@ -38,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ProductLogisRateService {
 
     private final ProductLogisRateRepository rateRepository;
+    private final LogisRateHistoryService historyService;
     private final ProductRepository productRepository;
     private final WorkTypeRepository workTypeRepository;
     private final CurrentAuditor currentAuditor;
@@ -190,10 +191,15 @@ public class ProductLogisRateService {
     @Transactional
     public ProductLogisRateResponse.Result update(Long id, ProductLogisRateUpdateRequest req) {
         ProductLogisRate rate = getOrThrow(id);
+        // ‼️**바꾸기 전 값을 먼저 찍는다**(9번 ②) — 엔티티를 고친 뒤에는 이전 값이 없다.
+        Map<String, Integer> before = snapshotOf(rate);
+        String beforeSpare = rate.getBSpare();
 
         if (req.packType() != null && req.packType() != rate.getPackType() && req.hasNoRateField()) {
             WorkType w = workType(req.packType());
             rate.changeWorkType(w);
+            recordDiff(rate, before, beforeSpare, LogisRateHistoryService.SRC_MANUAL, null,
+                    "작업구분 변경: " + w.getName());
             return result(rate, w.getName(), warningsFor(rate.getProduct()));
         }
         if (req.packType() != null) {
@@ -202,6 +208,7 @@ public class ProductLogisRateService {
         }
         rate.update(req.paper(), req.omr(), req.etc(), req.label(),
                 req.basic(), req.trade(), req.bSpare());
+        recordDiff(rate, before, beforeSpare, LogisRateHistoryService.SRC_MANUAL, null, null);
         return result(rate, workTypeNames().get(rate.getPackType()), warningsFor(rate.getProduct()));
     }
 
@@ -219,7 +226,7 @@ public class ProductLogisRateService {
      * @return [반영(될) 건수, 건너뛴 건수]
      */
     @Transactional
-    public int[] applyWorkType(int packType, boolean dryRun) {
+    public int[] applyWorkType(int packType, boolean dryRun, String batchNo) {
         WorkType w = workType(packType);
         int applied = 0;
         int skipped = 0;
@@ -230,10 +237,55 @@ public class ProductLogisRateService {
             }
             applied++;
             if (!dryRun) {
+                Map<String, Integer> before = snapshotOf(r);
+                String beforeSpare = r.getBSpare();
                 r.applyFrom(w);
+                recordDiff(r, before, beforeSpare, LogisRateHistoryService.SRC_WORK_TYPE, batchNo,
+                        "작업구분 기준단가 반영: " + w.getName());
             }
         }
         return new int[]{applied, skipped};
+    }
+
+    /** 단가 일곱 칸을 찍는다 — 바꾸기 전·후를 비교하려면 이 값이 먼저 있어야 한다. */
+    private static Map<String, Integer> snapshotOf(ProductLogisRate r) {
+        Map<String, Integer> m = new java.util.LinkedHashMap<>();
+        m.put("paper", r.getPaper());
+        m.put("omr", r.getOmr());
+        m.put("etc", r.getEtc());
+        m.put("label", r.getLabel());
+        m.put("basic", r.getBasic());
+        m.put("trade", r.getTrade());
+        m.put("packType", r.getPackType());
+        return m;
+    }
+
+    /**
+     * 우리 상품 단가 행의 변경을 이력에 남긴다 — <b>바뀐 칸만</b>.
+     *
+     * <p>‼️DSRE 시행 단가와 <b>따로</b> 남는다(그쪽은 {@code dtlCd}, 이쪽은 {@code productId}).
+     * 두 축은 값이 갈릴 수 있어(개별 수정한 행은 일괄반영이 건너뛴다) 한 줄로 합치면
+     * 어느 쪽이 바뀐 것인지 알 수 없다.
+     */
+    private void recordDiff(ProductLogisRate r, Map<String, Integer> before, String beforeSpare,
+                            String source, String batchNo, String reason) {
+        Map<String, Integer> after = snapshotOf(r);
+        Map<String, String[]> diff = new java.util.LinkedHashMap<>();
+        for (var e : before.entrySet()) {
+            Integer now = after.get(e.getKey());
+            if (!java.util.Objects.equals(e.getValue(), now)) {
+                diff.put(e.getKey(), new String[]{String.valueOf(e.getValue()), String.valueOf(now)});
+            }
+        }
+        String nowSpare = r.getBSpare();
+        if (!java.util.Objects.equals(beforeSpare, nowSpare)) {
+            diff.put("bSpare", new String[]{beforeSpare, nowSpare});
+        }
+        if (diff.isEmpty()) {
+            return;
+        }
+        historyService.recordProductRateChange(r.getProduct().getId(), r.getProduct().getCode(),
+                r.getProduct().getName(), diff, source, batchNo, reason);
     }
 
     /**

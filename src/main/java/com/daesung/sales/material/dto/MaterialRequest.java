@@ -30,6 +30,20 @@ public record MaterialRequest(
                 example = "EXAM_PAPER", requiredMode = Schema.RequiredMode.REQUIRED)
         @NotNull MaterialType materialType,
 
+        @Schema(description = """
+                분류코드. ★**도서 분류를 그대로** 쓴다 — 선택지는 `GET /masters/materials/categories`.
+                OMR·라벨처럼 여러 세트에 공통으로 쓰는 자재는 **`COMMON`**(목록 맨 위 「공통」).
+                ‼️**세 갈래**다 — 안 보내면(`null`) **그대로 두고**, 빈 문자열(`""`)이면 **지우고**,
+                값을 주면 그 분류로 바꾼다. 기존 자재는 빈 칸이 정상이다.""",
+                example = "S2027A", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String catCode,
+
+        @Schema(description = """
+                분류명. 안 보내면 서버가 `catCode` 로 **찾아 채운다** — 화면이 코드만 보내도 된다.
+                찍어 두는 값이라 분류표가 바뀌어도 당시 이름이 남는다.""",
+                example = "2027 더프", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String catName,
+
         @Schema(description = "사용여부(미지정 시 true)") Boolean useYn,
 
         @Schema(description = "비고") String memo
