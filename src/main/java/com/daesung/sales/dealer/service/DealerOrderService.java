@@ -21,6 +21,8 @@ import com.daesung.sales.warehouse.entity.Warehouse;
 import com.daesung.sales.warehouse.entity.WarehouseType;
 import com.daesung.sales.warehouse.repository.WarehouseRepository;
 import java.time.LocalDate;
+import com.daesung.sales.sale.entity.Sale;
+import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -77,6 +79,7 @@ public class DealerOrderService {
     private final WarehouseRepository warehouseRepository;
     private final ShipmentRepository shipmentRepository;
     private final SalesOrderQueryService salesOrderQueryService;
+    private final com.daesung.sales.sale.repository.SaleRepository saleRepository;
     private final com.daesung.sales.dealer.config.DealerSiteProperties properties;
 
     @Transactional
@@ -113,8 +116,57 @@ public class DealerOrderService {
         Partner partner = requirePartner(req.partnerCode());
         requireOwnedAndReceived(orderNo, partner);
 
-        SalesEntryRequest entry = buildEntry(partner, orderDateOf(orderNo, req), defaultWarehouse().getId(), req);
+        // ‼️**수정은 줄을 통째로 바꾼다**({@code replaceEntry}) — 사이트가 「수량만」 보내면
+        //   **품목 메모가 사라졌다.** → 안 보낸 품목 메모는 기존 값을 이어받는다
+        //   (PM 2026-12-02 ② — 거래처구분·자재 분류와 같은 규칙).
+        //
+        // ★<b>담당자·배송지는 손대지 않는다</b> — 실측으로 **전에도 그대로 남았다**.
+        //   작업요청서는 한 주문에 하나이고 재사용되며, 담당자 칸은
+        //   {@code Shipment#fillDeliveryIfBlank} 가 **비어 있을 때만** 채운다.
+        //   필요 없는 이어받기를 넣으면 같은 규칙이 두 곳에 갈린다.
+        DealerOrderRequest filled = fillItemMemos(orderNo, req);
+        SalesEntryRequest entry =
+                buildEntry(partner, orderDateOf(orderNo, filled), defaultWarehouse().getId(), filled);
         return saleService.replaceEntry(orderNo, entry);
+    }
+
+    /**
+     * 수정 요청의 <b>안 보낸 품목 메모를 기존 줄에서 이어받는다</b>(PM 2026-12-02 ②).
+     *
+     * <p>‼️수정은 줄을 통째로 바꾸는 경로라, 사이트가 「수량만」 보내면
+     * 「1반용」 같은 <b>품목별 지시가 그대로 사라졌다</b>(실측으로 확인).
+     *
+     * <p>★<b>담당자·배송지는 여기서 손대지 않는다</b> — 실측 결과 <b>전에도 그대로 남았다</b>.
+     * 작업요청서는 한 주문에 하나이고 재사용되며, 담당자 칸은
+     * {@code Shipment#fillDeliveryIfBlank} 가 <b>비어 있을 때만</b> 채운다.
+     *
+     * <p>★{@code null} 만 「이어받기」다 — 빈 문자열({@code ""})은 보낸 값으로 둔다.
+     */
+    private DealerOrderRequest fillItemMemos(String orderNo, DealerOrderRequest req) {
+        Map<String, String> memoByCode = existingItemMemos(orderNo);
+        List<DealerOrderRequest.Item> items = new ArrayList<>();
+        for (DealerOrderRequest.Item i : req.items()) {
+            String memo = (i.memo() != null) ? i.memo() : memoByCode.get(i.productCode());
+            items.add(new DealerOrderRequest.Item(i.productCode(), i.qty(), memo));
+        }
+        return new DealerOrderRequest(
+                req.partnerCode(), req.orderDate(), req.schoolCode(), req.schoolName(),
+                req.memo(), req.receiverName(), req.receiverPhone(), req.receiverEmail(),
+                req.zipCode(), req.address(), items);
+    }
+
+    /** 그 주문의 <b>도서코드 → 메모</b>. 수량만 고치는 요청에서 메모를 이어받는 데 쓴다. */
+    private Map<String, String> existingItemMemos(String orderNo) {
+        Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (Sale sale : saleRepository.findByEntryNo(orderNo)) {
+            if (sale.isCanceled() || sale.getProduct() == null) {
+                continue;
+            }
+            // 같은 도서가 여러 줄이면 **먼저 나온 줄**의 메모를 쓴다 — 줄을 합쳐 다시 만드는
+            // 경로라 하나만 고를 수밖에 없고, 아무것도 안 넣는 것보다 낫다.
+            out.putIfAbsent(sale.getProduct().getCode(), sale.getMemo());
+        }
+        return out;
     }
 
     /**

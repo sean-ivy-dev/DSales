@@ -39,7 +39,10 @@ class LogisRateHistoryIntegrationTest extends IntegrationTestSupport {
     @BeforeAll
     void seed() {
         token();
-        packType = 400 + (int) (System.nanoTime() % 50);
+        // ‼️**다른 테스트와 대역이 겹치면 안 된다** — 400 대역은
+        //   ProductLogisRateIntegrationTest 의 일괄반영 대상이라, 겹치면 그 테스트가
+        //   내 작업구분까지 덮어 **단가가 바뀌어** 깨진다(실제로 깨졌다).
+        packType = 700 + (int) (System.nanoTime() % 50);
         post("/masters/work-types", Map.of(
                 "packType", packType, "name", "이력검증구분" + SFX,
                 "paper", 50, "omr", 60, "etc", 70,
@@ -102,7 +105,7 @@ class LogisRateHistoryIntegrationTest extends IntegrationTestSupport {
     @DisplayName("작업구분을 바꾸면 그 변경도 남는다")
     void packTypeChangeRecorded() {
         Fixture f = newRate("D");
-        int other = packType + 1;
+        int other = packType + 50;   // 같은 이유로 내 대역 안에서도 떨어뜨린다
         post("/masters/work-types", Map.of(
                 "packType", other, "name", "이력검증구분2" + SFX,
                 "paper", 11, "omr", 22, "etc", 33, "label", 44, "basic", 55, "trade", 66));

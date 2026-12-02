@@ -99,6 +99,73 @@ class DealerItemMemoIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("★수정(PUT) 때 안 보낸 품목 메모를 이어받는다 — 담당자·배송지는 전에도 남았다")
+    void putKeepsUnsentFields() {
+        // ① 담당자·배송지·품목 메모를 담아 접수한다.
+        Map<String, Object> item = new HashMap<>();
+        item.put("productCode", codeA);
+        item.put("qty", 10);
+        item.put("memo", "원래 메모 — 1반용");
+        JsonNode r = postAsDealerSite("/dealer-site/orders", Map.of(
+                "partnerCode", "IMP" + SFX,
+                "orderDate", YEAR + "-06-10",
+                "receiverName", "원래담당자", "receiverPhone", "010-1111-2222",
+                "zipCode", "06236", "address", "서울 강남구 테헤란로 1",
+                "items", List.of(item)), KEY);
+        assertThat(r.path("success").asBoolean()).as("접수: %s", r).isTrue();
+        String orderNo = data(r).path("entryNo").asText();
+        assertThat(orderNo).isNotBlank();
+
+        // ② ‼️**수량만** 보내 수정한다 — 사이트가 실제로 그렇게 보낸다.
+        JsonNode u = putAsDealerSite("/dealer-site/orders/" + orderNo, Map.of(
+                "partnerCode", "IMP" + SFX,
+                "items", List.of(Map.of("productCode", codeA, "qty", 20))), KEY);
+        assertThat(u.path("success").asBoolean()).as("수정: %s", u).isTrue();
+
+        // ③ 수량은 바뀌고, **메모·담당자·배송지는 그대로** 있어야 한다.
+        JsonNode orders = data(getAsDealerSite("/dealer-site/orders?partnerCode=IMP" + SFX
+                + "&fromDate=" + YEAR + "-06-01&toDate=" + YEAR + "-06-30", KEY));
+        JsonNode o = null;
+        for (JsonNode x : orders.path("content")) {
+            if (orderNo.equals(x.path("orderNo").asText())) {
+                o = x;
+            }
+        }
+        assertThat(o).as("그 주문이 보인다").isNotNull();
+        assertThat(o.path("totalQty").asLong()).as("수량은 바뀐다").isEqualTo(20);
+        assertThat(o.path("receiverName").asText()).as("‼️담당자가 날아가면 안 된다")
+                .isEqualTo("원래담당자");
+        assertThat(o.path("receiverPhone").asText()).isEqualTo("010-1111-2222");
+        assertThat(o.path("zipCode").asText()).as("‼️배송지가 날아가면 안 된다").isEqualTo("06236");
+        assertThat(o.path("address").asText()).isEqualTo("서울 강남구 테헤란로 1");
+        assertThat(o.path("lines").get(0).path("memo").asText())
+                .as("‼️품목 메모가 날아가면 안 된다").isEqualTo("원래 메모 — 1반용");
+
+        // ④ ‼️**빈 문자열의 뜻이 칸마다 다르다** — 실측으로 고정한다.
+        //    품목 메모: "" 로 **지워진다**.
+        //    담당자: "" 를 보내도 **안 지워진다** — 작업요청서의 그 칸은
+        //            `Shipment#fillDeliveryIfBlank` 가 **비어 있을 때만** 채우기 때문이다.
+        //    (지우는 길이 필요하면 별건이다 — 지금 규칙을 사실대로 적어 둔다.)
+        JsonNode u2 = putAsDealerSite("/dealer-site/orders/" + orderNo, Map.of(
+                "partnerCode", "IMP" + SFX, "receiverName", "",
+                "items", List.of(Map.of("productCode", codeA, "qty", 20, "memo", ""))), KEY);
+        assertThat(u2.path("success").asBoolean()).as("수정2: %s", u2).isTrue();
+        JsonNode after = data(getAsDealerSite("/dealer-site/orders?partnerCode=IMP" + SFX
+                + "&fromDate=" + YEAR + "-06-01&toDate=" + YEAR + "-06-30", KEY));
+        for (JsonNode x : after.path("content")) {
+            if (orderNo.equals(x.path("orderNo").asText())) {
+                assertThat(x.path("receiverName").asText(""))
+                        .as("‼️담당자는 빈 문자열로 **안 지워진다**(비어 있을 때만 채우는 칸)")
+                        .isEqualTo("원래담당자");
+                assertThat(x.path("lines").get(0).path("memo").asText(""))
+                        .as("품목 메모는 빈 문자열로 지워진다").isEmpty();
+                // 배송지는 안 보냈으니 **그대로** 남아 있다.
+                assertThat(x.path("zipCode").asText()).isEqualTo("06236");
+            }
+        }
+    }
+
+    @Test
     @DisplayName("1,000자를 넘기면 400 — 전엔 검증이 없어 500 이 났다")
     void tooLongMemoIsBadRequest() {
         Map<String, Object> item = new HashMap<>();
