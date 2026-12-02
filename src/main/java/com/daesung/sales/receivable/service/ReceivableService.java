@@ -754,7 +754,8 @@ public class ReceivableService {
         //   끼워 넣어도 무해하지만, 그 목적엔 필요 없는 가짜 행이라 똑같이 걸러 둔다.
         List<ArStatusResponse.Row> displayRows = excludePurchasers ? interspersePrefixSubtotals(rows) : rows;
         return new ArStatusResponse(from, to, displayRows, total,
-                subtotal("매입처 소계", purchaseRows), subtotal("매출처 소계", salesRows), warnings);
+                subtotal("GROUP_SUBTOTAL", "매입처 소계", purchaseRows),
+                subtotal("GROUP_SUBTOTAL", "매출처 소계", salesRows), warnings);
     }
 
     /**
@@ -787,14 +788,14 @@ public class ReceivableService {
         for (ArStatusResponse.Row r : sorted) {
             String key = subtotalGroupKey(r.partnerCode());
             if (prevKey != null && !key.equals(prevKey)) {
-                out.add(subtotal("소 계", group));
+                out.add(subtotal("GROUP_SUBTOTAL", "소 계", group));
                 group = new ArrayList<>();
             }
             out.add(r);
             group.add(r);
             prevKey = key;
         }
-        out.add(subtotal("소 계", group));
+        out.add(subtotal("GROUP_SUBTOTAL", "소 계", group));
         return out;
     }
 
@@ -1501,7 +1502,8 @@ public class ReceivableService {
      * (외상매출현황조회.vb:650 — 매입처 소계 / 매출처 소계 / 합계 3단).
      * 대상이 없으면 null을 돌려준다 — 0으로 채운 빈 소계행을 그리면 화면에 없는 묶음이 생긴다.
      */
-    private static ArStatusResponse.Row subtotal(String label, List<ArStatusResponse.Row> src) {
+    public static ArStatusResponse.Row subtotal(String rowType, String label,
+                                                List<ArStatusResponse.Row> src) {
         if (src.isEmpty()) {
             return null;
         }
@@ -1514,7 +1516,7 @@ public class ReceivableService {
             bal += r.balance(); teacher += r.teacherAmount(); teacherQty += r.teacherQty();
         }
         // ★rowType 을 실어야 엑셀이 소계행에 색을 칠한다(공통 판정식 AGG_BY_ROW_TYPE).
-        return new ArStatusResponse.Row("GROUP_SUBTOTAL", null, label, null, null, null,
+        return new ArStatusResponse.Row(rowType, null, label, null, null, null,
                 open, saleQty, sale, retQty, ret, tax, gen, purQty, pur, coll, bal, teacher, teacherQty,
                 List.of(), null, null, null, null, null, null);
     }

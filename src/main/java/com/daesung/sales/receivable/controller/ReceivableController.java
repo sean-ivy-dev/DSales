@@ -242,11 +242,49 @@ public class ReceivableController {
         //     고장 난 줄 안다 — "목록에서 빼라"와 "특정 거래처를 물었을 때 숨겨라"는 다르다.
         //     ⚠️이 경계는 발주처 확인 대상(피드백 문구는 목록 기준으로만 말한다).
         ArStatusResponse r = receivableService.arStatus(fromDate, toDate, partnerId, partnerId == null);
-        // ‼️합계·소계는 그대로 둔다 — 걸러진 것만의 합으로 바꾸면 "전체 잔액"이 아니게 된다.
-        return ApiResponse.success(new ArStatusResponse(r.fromDate(), r.toDate(),
-                Keywords.filter(r.rows(), keyword,
-                        x -> new Object[]{x.partnerCode(), x.partnerName()}),
-                r.total(), r.purchaseSubtotal(), r.salesSubtotal(), r.warnings()));
+        return ApiResponse.success(withKeyword(r, keyword));
+    }
+
+    /**
+     * 검색어로 좁힌 뒤 <b>합계·소계를 다시 센다</b>(PM 2026-12-02).
+     *
+     * <p>‼️예전엔 합계·소계를 그대로 뒀다 — 「걸러진 것만의 합으로 바꾸면 '전체 잔액'이
+     * 아니게 된다」는 생각이었다. 그런데 화면에서 거래처를 검색하면 <b>보이는 줄은 몇 개인데
+     * 합계는 260 곳 전체</b>라, 담당자가 그 거래처 잔액으로 읽는다. PM 지적대로
+     * <b>보이는 것의 합</b>이 맞다.
+     *
+     * <p>★레거시에는 <b>검색어 칸이 아예 없다</b>({@code 외상매출현황조회.vb} 전수 확인) —
+     * 우리가 더한 기능이라 레거시 근거가 없고, 그래서 PM 판단을 기준으로 삼는다.
+     *
+     * <p>★<b>엑셀도 같은 함수를 쓴다</b> — 화면에서 검색해 엑셀을 받으면 다른 표가 나오던
+     * 어긋남을 함께 막는다(순매출 분류별에서 같은 결함이 있었다).
+     *
+     * <p>검색어가 없으면 <b>원래 응답을 그대로</b> 돌려준다 — 다시 세지 않으므로
+     * 소계행이 끼워진 목록도 건드리지 않는다.
+     */
+    private static ArStatusResponse withKeyword(ArStatusResponse r, String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            return r;
+        }
+        List<ArStatusResponse.Row> kept = Keywords.filter(r.rows(), keyword,
+                x -> new Object[]{x.partnerCode(), x.partnerName()});
+        // ‼️합계는 **거래처 행(DETAIL)만** 더한다 — 목록에는 구간 소계행도 끼어 있어서,
+        //   그대로 더하면 같은 금액을 두 번 센다.
+        List<ArStatusResponse.Row> details = kept.stream()
+                .filter(x -> "DETAIL".equals(x.rowType()))
+                .toList();
+        List<ArStatusResponse.Row> purchase = details.stream()
+                .filter(x -> ReceivableService.PARTNER_KIND_PURCHASE.equals(x.partnerKind()))
+                .toList();
+        List<ArStatusResponse.Row> sales = details.stream()
+                .filter(x -> !ReceivableService.PARTNER_KIND_PURCHASE.equals(x.partnerKind()))
+                .toList();
+        ArStatusResponse.Row total = ReceivableService.subtotal("TOTAL", "합계", details);
+        return new ArStatusResponse(r.fromDate(), r.toDate(), kept,
+                (total == null) ? r.total() : total,
+                ReceivableService.subtotal("GROUP_SUBTOTAL", "매입처 소계", purchase),
+                ReceivableService.subtotal("GROUP_SUBTOTAL", "매출처 소계", sales),
+                r.warnings());
     }
 
     @Operation(summary = "미수금현황 엑셀 다운로드", description = "거래처별 이월·매출·반품·채권발생·수금·잔액·담보비율.")
@@ -254,10 +292,16 @@ public class ReceivableController {
     public ResponseEntity<byte[]> arStatusExport(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
-            @RequestParam(required = false) Long partnerId) {
+            @RequestParam(required = false) Long partnerId,
+            @Parameter(description = """
+                    키워드 — 코드·명칭 부분일치. ‼️**조회와 같은 값을 보내 주십시오** —
+                    전엔 엑셀이 이 칸을 받지 않아, 화면에서 검색하고 엑셀을 받으면
+                    **다른 표**가 나왔다(PM 2026-12-02).""")
+            @RequestParam(required = false) String keyword) {
         // 매입처 제외는 조회와 **같은 기준**이다 — 화면과 엑셀의 합계가 갈리면 둘 다 못 믿는다.
-        List<ArStatusResponse.Row> rows =
-                receivableService.arStatus(fromDate, toDate, partnerId, partnerId == null).rows();
+        List<ArStatusResponse.Row> rows = withKeyword(
+                receivableService.arStatus(fromDate, toDate, partnerId, partnerId == null),
+                keyword).rows();
         byte[] xlsx = excel.toXlsx("미수금현황", arStatusCols(), arStatusRows(rows),
                 Heading.period("외상매출현황조회", fromDate, toDate),
                 com.daesung.sales.common.excel.ExcelExportUtil.AGG_BY_ROW_TYPE);
