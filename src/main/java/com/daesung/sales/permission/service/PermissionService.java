@@ -44,6 +44,12 @@ public class PermissionService {
 
     /** 화면 × 역할 매트릭스(2단계). 화면 순서는 매칭 순서와 같다. */
     public List<ScreenRow> matrix() {
+        // ★저장된 권한 줄을 **한 번에** 읽어 둔다(화면×역할마다 조회하면 29×4 = 116번이다).
+        //   「바꾼 사람·시각」을 더하면서 생긴 N+1 을 그 자리에서 없앤다.
+        java.util.Map<String, RoleScreenPermission> savedByKey = new java.util.HashMap<>();
+        for (RoleScreenPermission rp : permissionRepository.findAll()) {
+            savedByKey.put(rp.getRole() + "|" + rp.getScreen().getId(), rp);
+        }
         List<ScreenRow> rows = new ArrayList<>();
         for (MenuScreen s : screenRepository.findAllByOrderBySortOrderAscIdAsc()) {
             List<RolePermission> roles = new ArrayList<>();
@@ -53,8 +59,7 @@ public class PermissionService {
                 //   ‼️비어 있으면 **사람이 손댄 적이 없다**는 뜻 — 배포로 들어간 기본값이다.
                 //     「영업 × 매출 = 조회」를 누가 바꿨나로 물으셨을 때, 이 칸이 비어 있어
                 //     배포(V92)로 바뀐 것임을 알 수 있었다. 화면에 보이면 같은 질문이 안 온다.
-                RoleScreenPermission saved =
-                        permissionRepository.findByRoleAndScreenId(r, s.getId()).orElse(null);
+                RoleScreenPermission saved = savedByKey.get(r + "|" + s.getId());
                 roles.add(new RolePermission(r, p, p.mark(),
                         (saved == null) ? null : saved.getUpdatedBy(),
                         (saved == null) ? null : saved.getUpdatedAt()));
