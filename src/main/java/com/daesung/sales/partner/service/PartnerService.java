@@ -147,7 +147,16 @@ public class PartnerService {
         com.daesung.sales.common.idempotency.VersionGuard.check(
                 req.version(), partner.getVersion(), "거래처");
         Map<String, String> before = partner.auditSnapshot();
-        partner.update(req.name(), req.cityName(), req.name1(), req.region(), MasterCodes.clientCategory(req.clientCategory()), req.type());
+        // ★거래처구분은 **세 가지를 가른다**(발주처 A 가안, PM 2026-12-02).
+        //   ‼️`MasterCodes.clientCategory` 가 **빈 문자열도 null 로** 바꾸기 때문에
+        //     그대로 넘기면 「안 보냄」과 「지워 달라」를 구분할 수 없다.
+        //     그러면 지우는 길이 사라진다 — 여기서 먼저 가른다.
+        //       null   → 안 보냄  → 기존 값 유지
+        //       ""     → 지워 달라 → 비운다
+        //       그 밖  → 그 값으로
+        String category = (req.clientCategory() == null) ? null
+                : req.clientCategory().isBlank() ? "" : MasterCodes.clientCategory(req.clientCategory());
+        partner.update(req.name(), req.cityName(), req.name1(), req.region(), category, req.type());
         partner.updateCredit(req.assureAmount(), req.assureExpiry(), req.assureNote());
         partner.updateTaxInfo(req.bizNo(), req.bossName(), req.addr1(), req.addr2(),
                 req.bizStatus(), req.bizItem(), req.email1(), req.email2());

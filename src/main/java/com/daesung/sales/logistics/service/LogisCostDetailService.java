@@ -58,8 +58,10 @@ public class LogisCostDetailService {
         //     한 상품이 양쪽에 다 잡히면 금액이 두 배가 된다(발주처가 콕 집어 경고한 지점).
         //   ‼️시행코드(dtlCd) 필터가 걸린 조회에는 더하지 않는다 — 그 필터는 DSRE 시행 축이고
         //     단독 상품에는 시행이 없다. 넣으면 "시행을 골랐는데 상관없는 행이 섞이는" 화면이 된다.
+        // ‼️**굳어 있는 달은 단독분을 또 더하지 않는다** — 스냅샷에 이미 들어 있다.
+        //   더하면 **두 배**가 된다(마감 뒤 단독분을 함께 굳히기 시작한 2026-12-02부터).
         if (dtlCds == null || dtlCds.isEmpty()) {
-            raw.addAll(standaloneLogisCostService.rows(from, to));
+            raw.addAll(standaloneRowsForOpenMonths(from, to));
         }
 
         List<LogisCostDetailRow> src = raw.stream().filter(r -> r.matches(mode, includeCancel)).toList();
@@ -182,7 +184,16 @@ public class LogisCostDetailService {
             return 0;
         }
         java.time.YearMonth ym = java.time.YearMonth.of(year, month);
-        List<LogisCostDetailRow> rows = dsreGateway.outboundDetail(ym.atDay(1), ym.atEndOfMonth());
+        List<LogisCostDetailRow> rows =
+                new ArrayList<>(dsreGateway.outboundDetail(ym.atDay(1), ym.atEndOfMonth()));
+
+        // ★★**단독 상품분도 함께 굳힌다**(PM 2026-12-02 승인).
+        //   ‼️전엔 **DSRE 분만** 굳히고 단독분은 조회할 때마다 다시 계산했다. 그래서
+        //     **마감된 달이어도** 수불부노출·재고관리·단가를 바꾸면 과거 작업비가 따라 바뀌었다
+        //     — 이미 보고한 숫자가 뒤에서 달라진다. 강의쿠폰 건(12/01)으로 드러났다.
+        //   ★출고와 **회수** 둘 다 담는다 — 회수도 단독분을 총계에 더하므로 같은 문제가 있다.
+        rows.addAll(standaloneLogisCostService.rows(ym.atDay(1), ym.atEndOfMonth()));
+
         String actor = currentAuditor.username();
         rows.forEach(r -> snapshotRepository.save(LogisCostSnapshot.of(year, month, r, actor)));
         return rows.size();
@@ -363,5 +374,27 @@ public class LogisCostDetailService {
                 default -> null;
             };
         }
+    }
+
+    /**
+     * <b>아직 안 굳은 달</b>의 단독 상품분만 모은다(PM 2026-12-02).
+     *
+     * <p>‼️마감된 달은 {@link #freeze} 가 단독분까지 저장해 두므로, 조회에서 또 더하면
+     * <b>두 배</b>가 된다. 달 단위로 「굳었나」를 보고 안 굳은 달만 계산한다.
+     *
+     * <p>★기간의 양끝은 달 전체가 아닐 수 있어 요청 범위로 잘라 준다 — {@code loadRows} 와 같다.
+     */
+    private List<LogisCostDetailRow> standaloneRowsForOpenMonths(LocalDate from, LocalDate to) {
+        List<LogisCostDetailRow> out = new ArrayList<>();
+        java.time.YearMonth cur = java.time.YearMonth.from(from);
+        java.time.YearMonth end = java.time.YearMonth.from(to);
+        while (!cur.isAfter(end)) {
+            if (!snapshotRepository.existsByPeriodYearAndPeriodMonth(cur.getYear(), cur.getMonthValue())) {
+                out.addAll(standaloneLogisCostService.rows(
+                        maxDate(cur.atDay(1), from), minDate(cur.atEndOfMonth(), to)));
+            }
+            cur = cur.plusMonths(1);
+        }
+        return out;
     }
 }

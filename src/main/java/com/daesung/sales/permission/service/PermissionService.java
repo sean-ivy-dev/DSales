@@ -49,7 +49,15 @@ public class PermissionService {
             List<RolePermission> roles = new ArrayList<>();
             for (Role r : Role.values()) {
                 ScreenPermission p = resolver.permissionOf(r, s.getId());
-                roles.add(new RolePermission(r, p, p.mark()));
+                // ★**누가 언제 바꿨는지**를 함께 내려준다(PM 2026-12-02).
+                //   ‼️비어 있으면 **사람이 손댄 적이 없다**는 뜻 — 배포로 들어간 기본값이다.
+                //     「영업 × 매출 = 조회」를 누가 바꿨나로 물으셨을 때, 이 칸이 비어 있어
+                //     배포(V92)로 바뀐 것임을 알 수 있었다. 화면에 보이면 같은 질문이 안 온다.
+                RoleScreenPermission saved =
+                        permissionRepository.findByRoleAndScreenId(r, s.getId()).orElse(null);
+                roles.add(new RolePermission(r, p, p.mark(),
+                        (saved == null) ? null : saved.getUpdatedBy(),
+                        (saved == null) ? null : saved.getUpdatedAt()));
             }
             rows.add(new ScreenRow(s.getId(), s.getCode(), s.getName(), s.getMenuGroup(), roles));
         }

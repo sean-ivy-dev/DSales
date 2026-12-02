@@ -27,7 +27,15 @@ public final class PermissionDtos {
     public record RolePermission(
             @Schema(description = "역할") Role role,
             @Schema(description = "권한 NONE(–)/READ(◐)/WRITE(○)") ScreenPermission permission,
-            @Schema(description = "표기(–/◐/○)") String mark
+            @Schema(description = "표기(–/◐/○)") String mark,
+            @Schema(description = """
+                    **마지막으로 바꾼 사람.** 비어 있으면 **사람이 손댄 적이 없다**는 뜻이다 —
+                    배포(마이그레이션)로 들어간 기본값이다.
+                    ‼️「영업 × 매출 = 조회」가 **누가 바꿨나」로 올라왔을 때, 이 칸이 비어 있어
+                    배포로 바뀐 것임을 알 수 있었다(V92, 2026-10-23). 화면에 보여 주면
+                    같은 질문이 다시 오지 않는다(PM 2026-12-02).""")
+            String updatedBy,
+            @Schema(description = "마지막으로 바뀐 때") java.time.LocalDateTime updatedAt
     ) {
     }
 

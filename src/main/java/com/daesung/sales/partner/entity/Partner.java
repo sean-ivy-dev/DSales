@@ -177,14 +177,27 @@ public class Partner extends BaseEntity {
         return p;
     }
 
-    /** 수정(코드는 불변). name=거래처명2(풀네임), cityName=도시명, name1=상호만. */
+    /**
+     * 수정(코드는 불변). name=거래처명2(풀네임), cityName=도시명, name1=상호만.
+     *
+     * <p>‼️<b>거래처구분은 안 보내면 그대로 둔다</b>(발주처 A 가안, PM 2026-12-02).
+     * 이 수정은 <b>통째로 덮어쓰는</b> 방식이라, 화면이 그 칸을 안 실어 보내면
+     * <b>기존 값이 지워졌다.</b> 실제로 특약점이던 거래처가 빈칸이 된 적이 있다
+     * (시험에서 재현 확인, 11/30). 구분은 업로드·배치도 건드리지 않는 축이라
+     * <b>여기서만 지워지는</b> 상태였다.
+     *
+     * <p>★<b>지우려면 빈 문자열</b>을 보낸다 — {@code null}(안 보냄)과 구분한다.
+     * 다른 칸들은 종전대로 덮어쓴다(화면이 전부 싣고 있고, 바꾸면 영향이 넓다).
+     */
     public void update(String name, String cityName, String name1, String region,
                        String clientCategory, PartnerType type) {
         this.name = name;
         this.cityName = cityName;
         this.name1 = name1;
         this.region = region;
-        this.clientCategory = clientCategory;
+        if (clientCategory != null) {
+            this.clientCategory = clientCategory.isBlank() ? null : clientCategory;
+        }
         this.type = (type == null) ? PartnerType.NORMAL : type;
     }
 
