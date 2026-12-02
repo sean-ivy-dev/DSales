@@ -36,4 +36,10 @@ public interface WorkOrderLineAgg {
     Long getQty();
 
     Long getAmount();
+
+    /**
+     * 메모(비고). 특약점 신청의 「상품별 메모」가 여기로 온다(PM 2026-12-02).
+     * ‼️메모가 다르면 <b>줄이 갈린다</b> — 같은 도서라도 지시가 다르면 합치면 안 된다.
+     */
+    String getMemo();
 }

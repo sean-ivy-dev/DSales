@@ -1683,6 +1683,10 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
     /**
      * 발송 단위의 도서별 상세. 작업요청서가 "무엇을 몇 개 포장할지" 지시하는 목록이다.
      * 근거: 작업요청서.vb 조회 SQL(도서코드·도서명·수량·정가·공급률·금액 컬럼).
+     *
+     * <p>★<b>메모(비고)를 묶음 키에 넣는다</b>(PM 2026-12-02) — 특약점 신청의 「상품별 메모」가
+     * 여기까지 와야 물류·특약점 양쪽 화면에서 보인다. 메모가 다르면 <b>줄이 갈린다</b> —
+     * 같은 도서라도 「1반용」·「2반용」처럼 지시가 다르면 한 줄로 합치면 안 된다.
      */
     @Query("""
             select s.salesDate as tradeDate, s.partner.id as partnerId,
@@ -1694,6 +1698,7 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
                    p.code as productCode, p.name as productName,
                    s.bookRound as bookRound,
                    s.unitPrice as unitPrice, s.supplyRate as supplyRate,
+                   s.memo as memo,
                    sum(s.qty) as qty, sum(s.supplyAmount) as amount
               from Sale s join s.product p
              where s.canceled = false and s.canceledByNo is null
@@ -1701,7 +1706,7 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
                and s.salesDate between :from and :to
              group by s.salesDate, s.partner.id, coalesce(s.schoolCode, ''), coalesce(s.tradeClass, p.salesDivision, ''), coalesce(s.entryNo, ''),
                       p.catCode, p.catName, p.salesDivision,
-                      p.code, p.name, s.bookRound, s.unitPrice, s.supplyRate
+                      p.code, p.name, s.bookRound, s.unitPrice, s.supplyRate, s.memo
              order by p.catCode, p.code
             """)
     List<WorkOrderLineAgg> workOrderLines(@Param("from") LocalDate from, @Param("to") LocalDate to);

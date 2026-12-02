@@ -405,7 +405,7 @@ public class WorkService {
                     a.getCatCode(), a.getSalesDivision(), a.getCatName(),
                     a.getProductCode(), a.getProductName(),
                     a.getBookRound(), a.getUnitPrice(), a.getSupplyRate(),
-                    a.getQty(), a.getAmount() == null ? 0 : a.getAmount());
+                    a.getQty(), a.getAmount() == null ? 0 : a.getAmount(), a.getMemo());
             for (String k : bothKeys(a.getTradeDate(), a.getPartnerId(), a.getSchoolCode(),
                     a.getTradeClass(), a.getEntryNo())) {
                 linesByKey.computeIfAbsent(k, x -> new ArrayList<>()).add(line);
@@ -429,7 +429,8 @@ public class WorkService {
                             c.getTradeClass(), c.getCatName(),
                             c.getProductCode(),
                             c.getProductName(), null, c.getUnitPrice(), c.getSupplyRate(),
-                            c.getQty() == null ? 0 : c.getQty(), 0));
+                            // 위탁출고 집계엔 메모 칸이 없다 — 위탁은 신청 경로가 아니라 비운다.
+                            c.getQty() == null ? 0 : c.getQty(), 0, null));
         }
 
         // 발송 건별 신청번호(2026-10-01). 한 발송에 신청이 여럿일 수 있어 목록으로 모은다.

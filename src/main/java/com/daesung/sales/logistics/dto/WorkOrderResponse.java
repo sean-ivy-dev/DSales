@@ -114,7 +114,13 @@ public record WorkOrderResponse(
             @Schema(description = "정가") Integer unitPrice,
             @Schema(description = "공급률(%)") Integer supplyRate,
             @Schema(description = "수량") long qty,
-            @Schema(description = "금액(공급가)") long amount
+            @Schema(description = "금액(공급가)") long amount,
+            @Schema(description = """
+                    메모(비고). 매출 [신규 주문 등록] 품목의 「비고」이고,
+                    **특약점 신청의 「상품별 메모」도 이 칸으로 온다**(PM 2026-12-02).
+                    ‼️메모가 다르면 **줄이 갈린다** — 같은 도서라도 「1반용」·「2반용」처럼
+                    지시가 다르면 한 줄로 합치면 안 된다. 최대 1,000자.""")
+            String memo
     ) {
     }
 }

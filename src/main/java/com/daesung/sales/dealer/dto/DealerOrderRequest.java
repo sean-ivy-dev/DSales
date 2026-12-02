@@ -90,6 +90,23 @@ public record DealerOrderRequest(
             @NotBlank String productCode,
 
             @Schema(description = "수량", example = "30", requiredMode = Schema.RequiredMode.REQUIRED)
-            @Positive Integer qty
+            @Positive Integer qty,
+
+            @Schema(description = """
+                    **상품별 메모**(비고). 박희원 과장님 요청 2026-12-02.
+
+                    매출 [신규 주문 등록] 품목의 「비고」와 **같은 칸**이고, 그대로 흘러간다 —
+                    [통합매출조회]·[출고/반품조회]의 `memo` · [작업요청서] 품목 줄의 `memo` ·
+                    특약점 [조회] 품목 줄의 `memo` 로 모두 보인다.
+
+                    ‼️**건 단위 `memo` 와 다르다** — 건 메모를 보내면 품목에 메모가 없는 줄에만
+                    들어간다(품목 메모가 이긴다). 「1반용」처럼 품목마다 지시가 다를 때 이 칸을 쓴다.
+
+                    ‼️메모가 다르면 작업요청서에서 **줄이 갈린다** — 같은 도서라도 지시가 다르면
+                    한 줄로 합치면 안 된다.
+
+                    최대 **1,000자**. 안 보내면 건 메모를 쓰고, 그것도 없으면 빈 칸이다.""",
+                    example = "1반용 — 교사용 라벨 따로", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+            @Size(max = 1000) String memo
     ) { }
 }

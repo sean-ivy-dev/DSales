@@ -54,7 +54,11 @@ public record SaleUpdateRequest(
                 example = "95000")
         @PositiveOrZero Long supplyAmount,
 
-        @Schema(description = "메모") String memo,
+        @Schema(description = """
+                메모(비고). **최대 1,000자**.
+                ‼️**안 보내면 그대로 둔다**(`null` = 유지) · 빈 문자열(`""`)이면 **지운다** ·
+                값을 주면 그 값으로 — 거래처구분·자재 분류와 **같은 세 갈래 규칙**이다.""")
+        @jakarta.validation.constraints.Size(max = 1000) String memo,
 
         @Schema(description = "회차", example = "3") @Positive Integer bookRound,
 

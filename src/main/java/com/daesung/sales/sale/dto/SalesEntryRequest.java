@@ -190,8 +190,11 @@ public record SalesEntryRequest(
                     example = "INDIVIDUAL_1")
             PackType packType,
 
-            @Schema(description = "비고", example = "6월 정상 매출")
-            String memo
+            @Schema(description = """
+                    비고(메모). **최대 1,000자** — 넘기면 400 이다(전엔 검증이 없어 **500** 이 났다).
+                    특약점 신청의 「상품별 메모」도 이 칸으로 들어온다(PM 2026-12-02).""",
+                    example = "6월 정상 매출")
+            @jakarta.validation.constraints.Size(max = 1000) String memo
     ) {
     }
 }
