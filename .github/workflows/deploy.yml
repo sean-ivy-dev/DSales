@@ -209,7 +209,11 @@ jobs:
           # 비어 있으면 /api/v1/dealer-site/** 전부 401(DealerSiteProperties.enabled()).
           # 기동을 막는 필수값은 아니다(DB_HOST 등과 달리 missing= 선검사에 넣지 않는다) —
           # 이 기능 자체가 아직 켜지기 전이라도 나머지 배포는 그대로 성공해야 한다.
-          DEALER_SITE_API_KEY: ${{ secrets.DEALER_SITE_API_KEY }}
+          # ‼️**시험은 운영과 다른 키를 쓴다**(2026-12-02).
+          #   전엔 둘이 **같은 시크릿**이라, 시험 특약점 사이트가 주소만 운영으로 두면
+          #   **운영 매출에 그대로 써졌다** — 실제로 11/11~11/23 에 그렇게 들어갔다(ZZT1111).
+          #   `DEALER_SITE_API_KEY_TEST` 가 없으면 종전처럼 공용 키로 떨어진다(배포가 깨지지 않게).
+          DEALER_SITE_API_KEY: ${{ secrets.DEALER_SITE_API_KEY_TEST || secrets.DEALER_SITE_API_KEY }}
           DEALER_SITE_WAREHOUSE_CODE: ${{ vars.DEALER_SITE_WAREHOUSE_CODE }}
 
       # 배포가 "컨테이너는 떴는데 DB 못 붙음" 상태로 조용히 성공 처리되는 것을 막는다.
