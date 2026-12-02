@@ -96,6 +96,19 @@ class ConsignReturnHistoryIntegrationTest extends IntegrationTestSupport {
         assertThat(h.path("case1Qty").asInt()).isZero();
         assertThat(h.path("canceled").asBoolean()).isFalse();
         assertThat(h.path("createdBy").asText()).as("등록자가 남는다").isNotBlank();
+
+        // ‼️**거래처·기간 목록에 「어느 출고·어느 도서」가 있어야 한다**(PM 2026-12-02 ②) —
+        //   여러 출고가 섞이는 목록인데 그 칸이 없어 「무엇을 반품했나」를 알 수 없었다.
+        JsonNode byPartner = data(get("/consignment/returns?partnerId=" + partner
+                + "&fromDate=" + YEAR + "-01-01&toDate=" + YEAR + "-12-31"));
+        assertThat(byPartner).as("거래처·기간 목록에 나온다").hasSize(1);
+        JsonNode b = byPartner.get(0);
+        assertThat(b.path("sourceOutNo").asText()).as("원 위탁출고번호(OUT-)").startsWith("OUT-");
+        assertThat(b.path("consignmentOutId").asLong()).isEqualTo(outId);
+        assertThat(b.path("productCode").asText()).isEqualTo("CHB" + SFX);
+        assertThat(b.path("productName").asText()).isEqualTo("위탁도서");
+        assertThat(b.path("partnerCode").asText()).isEqualTo("CHP" + SFX);
+        assertThat(b.path("partnerName").asText()).isEqualTo("위탁처");
     }
 
     @Test

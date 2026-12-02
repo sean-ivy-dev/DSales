@@ -72,6 +72,12 @@ class PermissionMatrixIntegrationTest extends IntegrationTestSupport {
             if ("LOGISTICS".equals(role)) {
                 assertThat(mark).as("물류에게 마감은 비노출").isEqualTo("–");
             }
+            // ‼️**「바꾼 사람」 칸은 값이 없어도 응답에 나와야 한다**(PM 2026-12-02 ①).
+            //   전역 Jackson 설정이 NON_NULL 이라 null 이면 칸이 통째로 빠졌고,
+            //   프론트가 「칸이 없다」로 올렸다. 빈 값에도 뜻이 있다
+            //   (= 사람이 손댄 적 없음 · 배포로 들어간 기본값).
+            assertThat(r.has("updatedBy")).as("바꾼 사람 칸은 null 이어도 나온다").isTrue();
+            assertThat(r.has("updatedAt")).as("바뀐 때 칸도 나온다").isTrue();
         }
     }
 

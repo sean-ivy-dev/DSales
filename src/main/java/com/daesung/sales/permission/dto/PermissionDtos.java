@@ -23,6 +23,16 @@ public final class PermissionDtos {
     ) {
     }
 
+    /**
+     * ‼️<b>이 줄만 null 칸도 내린다.</b> 전역 Jackson 설정이 {@code NON_NULL} 이라
+     * 「바꾼 사람」이 비어 있으면 <b>칸이 응답에서 통째로 빠졌다</b> —
+     * 프론트가 「칸이 없다」로 보고 올렸다(PM 2026-12-02 ①).
+     *
+     * <p>빈 값에도 뜻이 있다(= 사람이 손댄 적 없음 · 배포 기본값)이므로 칸은 항상 나와야 한다.
+     * 전역 설정은 건드리지 않는다 — 다른 API 응답이 다 같이 커진다.
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(
+            com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
     @Schema(name = "RolePermission")
     public record RolePermission(
             @Schema(description = "역할") Role role,
