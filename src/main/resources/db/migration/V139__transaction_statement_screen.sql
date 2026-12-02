@@ -14,18 +14,22 @@
 --
 -- ‼️역할은 4종뿐이다(ADMIN/FINANCE/LOGISTICS/SALES).
 
-INSERT INTO menu_screen (code, name, menu_group, path_pattern, sort_order, created_at) VALUES
+-- ‼️**멱등하게 넣는다**(INSERT IGNORE). 물류가 거래명세서를 못 찍어 발송준비중으로
+--   넘기지 못하는 상황이라, 배포를 기다리지 않고 **운영 DB에 같은 행을 먼저 넣을 수 있다**
+--   (권한은 DB 표라 배포 없이 즉시 먹는다). 그때 이 파일이 나중에 올라가면
+--   `uq_menu_screen_code` 에 걸려 **배포가 통째로 깨진다** — 그래서 IGNORE 로 둔다.
+INSERT IGNORE INTO menu_screen (code, name, menu_group, path_pattern, sort_order, created_at) VALUES
   ('TRANSACTION_STATEMENT',     '거래명세서', 'SALES', '/sales/transaction-statement',    57, NOW()),
   ('TRANSACTION_STATEMENT_SUB', '거래명세서', 'SALES', '/sales/transaction-statement/**', 57, NOW());
 
 -- 관리자는 쓰기(관리자 권한은 낮추지 않는다 — PermissionService 규칙).
-INSERT INTO role_screen_permission (role, screen_id, permission, updated_at)
+INSERT IGNORE INTO role_screen_permission (role, screen_id, permission, updated_at)
 SELECT 'ADMIN', ms.id, 'WRITE', NOW()
   FROM menu_screen ms
  WHERE ms.code IN ('TRANSACTION_STATEMENT', 'TRANSACTION_STATEMENT_SUB');
 
 -- 재무·영업은 종전 `/sales/**` 와 같은 조회, 물류는 **여기서 새로 열린다**.
-INSERT INTO role_screen_permission (role, screen_id, permission, updated_at)
+INSERT IGNORE INTO role_screen_permission (role, screen_id, permission, updated_at)
 SELECT r.role, ms.id, 'READ', NOW()
   FROM menu_screen ms
   CROSS JOIN (SELECT 'FINANCE' AS role UNION ALL SELECT 'SALES'

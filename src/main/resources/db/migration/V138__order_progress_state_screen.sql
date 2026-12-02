@@ -15,11 +15,12 @@
 -- ‼️역할은 4종뿐이다(ADMIN/FINANCE/LOGISTICS/SALES). 없는 역할명을 넣으면
 --   권한표를 읽을 때 enum 변환이 터져 **모든 사용자의 모든 요청이 500** 이 된다(V80 주석).
 
-INSERT INTO menu_screen (code, name, menu_group, path_pattern, sort_order, created_at)
+-- ‼️멱등하게 둔다 — 급하면 운영 DB에 같은 행을 먼저 넣을 수 있다(V139 주석 참고).
+INSERT IGNORE INTO menu_screen (code, name, menu_group, path_pattern, sort_order, created_at)
 VALUES ('ORDER_PROGRESS', '주문 상태변경', 'ORDER', '/orders/progress-state', 18, NOW());
 
 -- 관리자·영업은 종전 `/orders/**` 와 같은 쓰기. 물류는 **여기서 새로 열린다**.
-INSERT INTO role_screen_permission (role, screen_id, permission, updated_at)
+INSERT IGNORE INTO role_screen_permission (role, screen_id, permission, updated_at)
 SELECT r.role, m.id, 'WRITE', NOW()
   FROM menu_screen m
   CROSS JOIN (SELECT 'ADMIN' AS role UNION ALL SELECT 'SALES'
@@ -27,6 +28,6 @@ SELECT r.role, m.id, 'WRITE', NOW()
  WHERE m.code = 'ORDER_PROGRESS';
 
 -- 재무는 종전과 같이 비노출(`/orders/**` 재무 = NONE).
-INSERT INTO role_screen_permission (role, screen_id, permission, updated_at)
+INSERT IGNORE INTO role_screen_permission (role, screen_id, permission, updated_at)
 SELECT 'FINANCE', m.id, 'NONE', NOW()
   FROM menu_screen m WHERE m.code = 'ORDER_PROGRESS';
