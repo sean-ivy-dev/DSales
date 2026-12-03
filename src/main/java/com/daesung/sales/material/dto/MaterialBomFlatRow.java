@@ -25,6 +25,12 @@ public record MaterialBomFlatRow(
         @Schema(description = "자재코드") String materialCode,
         @Schema(description = "자재명") String materialName,
         @Schema(description = "자재구분") MaterialType materialType,
+        @Schema(description = """
+                자재 **분류코드**(어제 신설 · V141). 공통 자재는 `COMMON`.
+                고르지 않은 자재는 비어 있다 — 기존 54종이 그렇다.
+                ‼️[세트구성 자재 연결 목록] 엑셀에 이 칸이 필요해 함께 내린다(프론트 12번).""")
+        String materialCatCode,
+        @Schema(description = "자재 분류명. 공통 자재는 「공통」") String materialCatName,
         @Schema(description = "세트당 소요수량") int qtyPerSet,
         @Schema(description = "회차 반복형 여부(공통 자재 전용)") boolean perRound
 ) {
@@ -40,6 +46,7 @@ public record MaterialBomFlatRow(
                 common,
                 b.getMaterial().getId(), b.getMaterial().getCode(),
                 b.getMaterial().getName(), b.getMaterial().getMaterialType(),
+                b.getMaterial().getCatCode(), b.getMaterial().getCatName(),
                 b.getQtyPerSet(), b.isPerRound());
     }
 }
