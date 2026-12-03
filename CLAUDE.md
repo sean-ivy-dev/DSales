@@ -360,6 +360,12 @@ python3 <script> --sheet <ID> --tab <탭명>   # scratchpad의 read_*.py 참고.
     집계 밖으로 빼서 신청당 1회. 숫자 불변(590행·인원 682,065·금액 356,010,200 동일).
 
   **⚠️이번에 두 번 이상 깨진 함정(반복 금지)**
+  · ‼️**비울 수 있는 응답 칸은 `@JsonInclude(ALWAYS)` 를 그 DTO 에 붙일 것** — 전역 설정이
+    `NON_NULL`(`config/JacksonConfig`)이라 **값이 null 이면 칸이 응답에서 통째로 빠진다.**
+    프론트는 그걸 「칸이 없다」로 읽고 결함으로 올린다. **2026-12-02·03 에 세 번 겪었다** —
+    권한 「바꾼 사람」(`RolePermission.updatedBy`) · 자재 분류(`MaterialResponse`) ·
+    자재 연결 목록(`MaterialBomFlatRow`). **빈 값에 뜻이 있는 칸**(= 사람이 손댄 적 없음 ·
+    분류 미지정 · 어느 축인지)은 반드시 붙인다. 전역 설정은 건드리지 말 것(다른 응답이 다 커진다).
   · **HQL 은 `--` 주석을 못 읽는다** — 쿼리 안에 설명을 넣으면 `Bad HQL grammar` 로 **앱이 기동하지 못한다**.
   · 엔티티 `String` ↔ `CHAR(1)` 은 Hibernate 스키마 검증에 걸린다 → **`VARCHAR(1)`**.
   · 네이티브 쿼리 테이블명은 **`shipment`**(단수). 복수로 쓰면 실행 시 500 으로만 드러난다.

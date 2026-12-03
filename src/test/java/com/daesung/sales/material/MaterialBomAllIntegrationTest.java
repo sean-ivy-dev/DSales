@@ -97,8 +97,11 @@ class MaterialBomAllIntegrationTest extends IntegrationTestSupport {
         JsonNode common = rows.stream().filter(n -> n.path("common").asBoolean())
                 .findFirst().orElseThrow();
         assertThat(common.path("roundLabel").asText()).isEqualTo("공통");
-        // ‼️NON_NULL 직렬화라 null 필드는 **빠진다** — isNull() 이 아니라 has() 로 본다.
-        assertThat(common.has("roundProductId")).as("공통은 회차 id가 없다").isFalse();
+        // ‼️이 응답은 **null 칸도 내린다**(`@JsonInclude(ALWAYS)`, 2026-12-03) —
+        //   그래서 `has()` 는 칸이 있다고 참을 돌려준다. **값이 비었는지**를 봐야 한다.
+        //   (전엔 NON_NULL 이라 칸이 통째로 빠졌고 `has()` 로 봤다. 분류 칸을 더하면서
+        //    그 응답만 ALWAYS 로 바꿨다 — 분류가 빈 자재가 정상 상태라서다.)
+        assertThat(common.hasNonNull("roundProductId")).as("공통은 회차 id가 없다").isFalse();
         // ‼️자재코드는 **서버가 자동 채번**한다(내가 준 code 는 무시된다) → id 로 본다.
         assertThat(common.path("materialId").asLong()).isEqualTo(commonMaterial);
         assertThat(common.path("materialName").asText()).isEqualTo("공통 OMR");

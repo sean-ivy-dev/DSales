@@ -102,6 +102,12 @@ public record WorkOrderResponse(
     }
 
     @Schema(name = "WorkOrderLine")
+    /**
+     * ‼️<b>null 칸도 내린다</b> — 메모가 없는 줄에서 칸이 빠지면 화면이
+     * 「메모 칸이 없다」로 읽는다(자재 분류에서 실제로 그랬다, 2026-12-03).
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(
+            com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
     public record Line(
             @Schema(description = "분류코드") String catCode,
             @Schema(description = """

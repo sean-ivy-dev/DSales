@@ -9,6 +9,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * 맨 위에 <b>「공통」</b>. 근거: 11/30 에 드린 선택지 목록 666개가 도서 분류 그대로였고
  * 발주처가 "그대로 · 맨 위에 공통 추가"로 확정.
  */
+@com.fasterxml.jackson.annotation.JsonInclude(
+        com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
 @Schema(description = "자재 분류 선택지")
 public record MaterialCategoryOption(
 

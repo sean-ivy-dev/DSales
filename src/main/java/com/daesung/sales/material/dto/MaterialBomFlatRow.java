@@ -10,6 +10,19 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * <p>{@link MaterialBomResponse}는 세트 하나의 화면(33p)에 맞춰 세트를 머리에 두고
  * 줄을 아래 묶는 모양이다. 여기는 세트가 여럿이라 <b>줄마다 세트를 들고</b> 있어야 한다.
  */
+/**
+ * ‼️<b>이 줄만 null 칸도 내린다.</b> 전역 Jackson 설정이 {@code NON_NULL} 이라
+ * 분류를 고르지 않은 자재는 <b>칸이 응답에서 통째로 빠졌다</b> —
+ * 프론트가 「칸이 없다」로 보고 올렸다(2026-12-03).
+ *
+ * <p><b>분류가 빈 것이 정상 상태</b>다(기존 자재 54종은 빈 칸으로 두기로 발주처가 확정).
+ * 그러니 칸은 늘 나와야 하고, 화면은 빈 값을 「미지정」으로 그리면 된다.
+ *
+ * <p>★어제 권한 「바꾼 사람」에서 같은 일을 겪고 고쳤는데, 새 칸을 더하면서
+ * <b>같은 함정에 다시 빠졌다</b>. 비울 수 있는 칸을 새로 더할 때는 이걸 먼저 보라.
+ */
+@com.fasterxml.jackson.annotation.JsonInclude(
+        com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
 @Schema(name = "MaterialBomFlatRow", description = "자재 매칭 1줄(세트 가로지름)")
 public record MaterialBomFlatRow(
 

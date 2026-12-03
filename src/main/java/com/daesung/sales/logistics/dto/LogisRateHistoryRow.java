@@ -5,6 +5,13 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 
 /** 물류비 단가 수정 이력 한 줄(9번 ②). */
+/**
+ * ‼️<b>null 칸도 내린다.</b> 전역 설정이 {@code NON_NULL} 인데, 이 줄은
+ * <b>어느 축의 변경인지가 null 로 구분된다</b> — {@code dtlCd} 가 비면 우리 상품 단가,
+ * {@code productId} 가 비면 DSRE 시행 단가다. 칸이 빠지면 화면이 축을 가릴 수 없다.
+ */
+@com.fasterxml.jackson.annotation.JsonInclude(
+        com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
 @Schema(description = "단가 수정 이력 한 줄")
 public record LogisRateHistoryRow(
 
