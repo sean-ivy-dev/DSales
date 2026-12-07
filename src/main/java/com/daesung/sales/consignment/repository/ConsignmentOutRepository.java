@@ -77,8 +77,15 @@ public interface ConsignmentOutRepository extends JpaRepository<ConsignmentOut, 
      * <p>★<b>매출 쪽 {@code workOrderLines} 로는 못 잡는다.</b> 위탁출고 시점엔 매출이 없다 —
      * 미결로 나가고 정산할 때 비로소 매출이 선다. 그래서 미결원장에서 따로 뽑아 합친다.
      *
-     * <p>★<b>원출고 수량({@code originalQty})을 쓴다.</b> 물류 지시는 "몇 개를 싸서 보내라"이고
-     * 그건 나갈 때 수량이다 — 나중에 정산·반품으로 잔여가 줄어도 이미 나간 상자는 그대로다.
+     * <p>★<b>수량을 두 가지로 낸다</b>(PM 2026-12-07 (가)안).
+     * <ul>
+     *   <li>{@code qty} = 원출고({@code originalQty}) — <b>발송완료</b> 건에 쓴다. 이미 나간 상자는
+     *       나중에 반품해도 그대로다.</li>
+     *   <li>{@code currentQty} = 반품을 뺀 수량({@code totalQty}) — <b>발송 전</b> 건에 쓴다.
+     *       ‼️예전엔 늘 원출고만 써서, 발송 전에 위탁 반품으로 되돌려도 작업요청서 수량이
+     *       그대로 남았다 — 물류가 <b>원래 수량을 그대로 쌀 수 있었다</b>(프론트 지적 12/7).</li>
+     * </ul>
+     * 어느 쪽을 쓸지는 발송 상태를 아는 {@code WorkService} 가 정한다.
      */
     @org.springframework.data.jpa.repository.Query("""
             select c.tradeDate as tradeDate, c.partner.id as partnerId,
@@ -87,7 +94,7 @@ public interface ConsignmentOutRepository extends JpaRepository<ConsignmentOut, 
                    p.catCode as catCode, p.catName as catName,
                    p.code as productCode, p.name as productName,
                    c.unitPrice as unitPrice, c.supplyRate as supplyRate,
-                   sum(c.originalQty) as qty
+                   sum(c.originalQty) as qty, sum(c.totalQty) as currentQty
               from ConsignmentOut c join c.product p
              where c.tradeDate between :from and :to
              group by c.tradeDate, c.partner.id, coalesce(c.schoolCode, ''),
@@ -121,7 +128,11 @@ public interface ConsignmentOutRepository extends JpaRepository<ConsignmentOut, 
 
         Integer getSupplyRate();
 
+        /** 원출고 수량 합 — 발송완료 건에 쓴다. */
         Long getQty();
+
+        /** 반품을 뺀 수량 합 — 발송 전 건에 쓴다. */
+        Long getCurrentQty();
     }
 
 }

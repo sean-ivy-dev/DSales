@@ -1,5 +1,7 @@
 package com.daesung.sales.logistics.service;
 
+import com.daesung.sales.consignment.repository.ConsignmentOutRepository;
+import com.daesung.sales.dsre.gateway.OrderState;
 import com.daesung.sales.logistics.dto.WorkOrderResponse;
 import com.daesung.sales.logistics.dto.WorkResultRow;
 import com.daesung.sales.logistics.entity.DeliveryType;
@@ -415,22 +417,17 @@ public class WorkService {
         // ★위탁출고 지시도 같은 키로 합친다(검수피드백 2026-09-30 p.12).
         //   위탁출고는 매출이 없어(미결로 나간다) 매출 기반 목록엔 안 잡힌다 —
         //   그동안 위탁 건은 작업요청서에 **빈 목록**으로 떠서 물류가 뭘 싸야 할지 몰랐다.
+        // ★수량은 발송 상태를 봐야 정해진다(발송 전 = 반품 뺀 수량 · 발송완료 = 원출고) —
+        //   여기서는 키별로 모아 두기만 하고, 아래 발송 건을 돌 때 줄로 만든다.
+        Map<String, List<ConsignmentOutRepository.ConsignWorkOrderLine>> consignByKey =
+                new LinkedHashMap<>();
         for (var c : consignmentOutRepository.workOrderLines(lineFrom, lineTo)) {
             // 위탁출고는 주문 식별자가 없다 — 네 칸 키에만 담는다.
-            linesByKey.computeIfAbsent(
+            consignByKey.computeIfAbsent(
                             legacyKey(c.getTradeDate(), c.getPartnerId(), c.getSchoolCode(),
                                     c.getTradeClass()),
                             k -> new ArrayList<>())
-                    .add(new WorkOrderResponse.Line(c.getCatCode(),
-                            // 세부구분·분류명을 채운다(발주처 검수 F-29 — 작업요청서에 분류가
-                            // 코드로 보인다는 지적). 예전엔 "집계에 칸이 없다"고 비워 뒀는데
-                            // **세부구분은 이미 뽑고 있었고**(tradeClass=salesDivision) 분류명만
-                            // 없었다 — 쿼리에 p.catName 을 더해 둘 다 내려준다.
-                            c.getTradeClass(), c.getCatName(),
-                            c.getProductCode(),
-                            c.getProductName(), null, c.getUnitPrice(), c.getSupplyRate(),
-                            // 위탁출고 집계엔 메모 칸이 없다 — 위탁은 신청 경로가 아니라 비운다.
-                            c.getQty() == null ? 0 : c.getQty(), 0, null, true));
+                    .add(c);
         }
 
         // 발송 건별 신청번호(2026-10-01). 한 발송에 신청이 여럿일 수 있어 목록으로 모은다.
@@ -461,12 +458,14 @@ public class WorkService {
         for (Shipment s : shipments) {
             String key = lookupKey(s);
             boolean owner = s.getId().equals(lineOwner.get(key));
-            List<WorkOrderResponse.Line> lines =
-                    owner ? linesByKey.getOrDefault(key, List.of()) : List.of();
+            var st = s.progressState();
+            List<WorkOrderResponse.Line> lines = owner
+                    ? withConsignLines(linesByKey.getOrDefault(key, List.of()),
+                            consignByKey.getOrDefault(key, List.of()), st == OrderState.SHIPPED)
+                    : List.of();
             long total = lines.stream().mapToLong(WorkOrderResponse.Line::qty).sum();
             DeliveryType dt = s.getDeliveryType();
             boolean freight = dt == DeliveryType.FREIGHT;
-            var st = s.progressState();
             out.add(new WorkOrderResponse(s.getId(), s.getEntryNo(),
                     st.name(), st.label(),
                     s.getTradeClass(), s.getTradeDate(),
@@ -500,6 +499,35 @@ public class WorkService {
                     //   값은 전부터 있었고 응답에만 없었다(PM 승인 2026-11-26).
                     s.getUpdatedAt(), s.getUpdatedBy(),
                     lines));
+        }
+        return out;
+    }
+
+    /**
+     * 매출 줄 뒤에 위탁출고 줄을 붙인다(검수피드백 2026-09-30 p.12 — 위탁도 실제 출고다).
+     *
+     * <p>★<b>수량 규칙(PM 2026-12-07 (가)안)</b> — 발송완료면 원출고, 발송 전이면 반품을 뺀 수량.
+     * 발송 전에 전량 반품된 줄(0개)은 <b>뺀다</b> — 「0개를 싸라」는 지시는 물류에 뜻이 없다.
+     */
+    private static List<WorkOrderResponse.Line> withConsignLines(
+            List<WorkOrderResponse.Line> saleLines,
+            List<ConsignmentOutRepository.ConsignWorkOrderLine> consign, boolean shipped) {
+        if (consign.isEmpty()) {
+            return saleLines;
+        }
+        List<WorkOrderResponse.Line> out = new ArrayList<>(saleLines);
+        for (var c : consign) {
+            Long q = shipped ? c.getQty() : c.getCurrentQty();
+            long qty = (q == null) ? 0 : q;
+            if (!shipped && qty == 0) {
+                continue;
+            }
+            out.add(new WorkOrderResponse.Line(c.getCatCode(),
+                    // 세부구분·분류명(발주처 검수 F-29 — 작업요청서에 분류가 코드로 보인다는 지적)
+                    c.getTradeClass(), c.getCatName(),
+                    c.getProductCode(), c.getProductName(), null, c.getUnitPrice(), c.getSupplyRate(),
+                    // 위탁출고 집계엔 메모 칸이 없다 — 위탁은 신청 경로가 아니라 비운다.
+                    qty, 0, null, true));
         }
         return out;
     }
