@@ -27,6 +27,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -42,6 +44,38 @@ public class ConsignmentController {
     private final ConsignmentService consignmentService;
     private final ExcelExportUtil excel;
     private final com.daesung.sales.common.idempotency.IdempotencyService idempotency;
+    private final com.daesung.sales.sale.service.SaleService saleService;
+
+    @Operation(summary = "위탁출고 주문 삭제(발송 전)",
+            description = """
+                    위탁출고 주문을 **없던 것으로** 만든다 — 이고(물류→위탁)·미결·발송 건을 한 번에.
+                    (PM 2026-12-07 · 발주처 12/4 #97764 — 위탁출고는 매출이 없어 매출 수정으로 못 고쳤다)
+
+                    · 대상: `GET /orders` 에서 **`consignment: true`** 인 행의 `orderNo` 를 그대로.
+                    · **접수완료·상품준비중에서만** 된다. 발송준비중·발송완료는 400 — 나간 뒤는 위탁 반품.
+                    · 정산·반품·정산초안 이력이 **하나라도** 있으면 400(되돌린 것 포함).
+                    · 마감된 달은 400(PERIOD_LOCKED).
+                    · 재고는 역분개가 아니라 **삭제**다 — 기간 합계에 남지 않는다.
+                    · 같은 키에 이관 매출이 남아 있으면 발송 건은 지우지 않는다(`shipmentDeleted=false`).""")
+    @DeleteMapping("/orders")
+    public ApiResponse<com.daesung.sales.consignment.dto.ConsignOrderDeleteResponse> deleteOrder(
+            @Valid @RequestBody com.daesung.sales.consignment.dto.ConsignOrderDeleteRequest req) {
+        return ApiResponse.success(consignmentService.deleteConsignOrder(req.orderNo(), req.reason()));
+    }
+
+    @Operation(summary = "위탁출고 주문 수정(발송 전) — 지우고 다시 등록",
+            description = """
+                    위 삭제와 **같은 조건**으로 지운 뒤, `entry` 로 다시 등록한다(한 트랜잭션 —
+                    등록이 실패하면 삭제도 없던 일이 된다).
+
+                    · `entry` 는 **`POST /sales/entries` 와 같은 본문**. 품목은 전부 `CONSIGN_SHIP`.
+                    · ‼️**위탁출고번호(OUT-)와 주문번호가 새로 나간다** — 거래일·학교를 바꾸면 주문 키도 바뀐다.
+                      응답의 새 번호로 화면을 갱신할 것.""")
+    @PutMapping("/orders")
+    public ApiResponse<com.daesung.sales.sale.dto.SalesEntryResponse> reviseOrder(
+            @Valid @RequestBody com.daesung.sales.consignment.dto.ConsignOrderReviseRequest req) {
+        return ApiResponse.success(saleService.reviseConsignOrder(req.orderNo(), req.reason(), req.entry()));
+    }
 
     @Operation(summary = "위탁출고 등록",
             description = "물류창고 → 위탁창고 이고(재고 이동) + 미결원장(consignment_out, OPEN) 생성. "

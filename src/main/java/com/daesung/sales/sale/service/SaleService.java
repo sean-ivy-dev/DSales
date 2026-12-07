@@ -92,6 +92,28 @@ public class SaleService {
     }
 
     /**
+     * 위탁출고 주문 수정 = <b>지우고 다시 등록</b>(한 트랜잭션, PM 2026-12-07).
+     *
+     * <p>제자리에서 수량을 고치지 않는 이유: 위탁출고는 이고·미결·발송 셋이 함께 서 있어
+     * 하나만 고치면 장부가 갈린다. 삭제 규칙(발송 전·정산/반품 이력 없음)은
+     * {@code ConsignmentService.deleteConsignOrder} 한 곳에 있다.
+     *
+     * <p>‼️<b>품목이 전부 위탁출고여야 한다</b> — 위탁을 일반 매출로 바꾸는 길로 쓰이면
+     * 미결 없이 매출이 서 버린다. 그건 삭제 후 매출등록으로 하게 한다.
+     */
+    @Transactional
+    public SalesEntryResponse reviseConsignOrder(String orderNo, String reason, SalesEntryRequest req) {
+        if (req.items() == null || req.items().isEmpty()
+                || !req.items().stream().allMatch(i -> i.shipmentType() == ShipmentType.CONSIGN_SHIP)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT,
+                    "위탁출고 수정은 품목이 전부 위탁출고(CONSIGN_SHIP)여야 합니다 —"
+                            + " 일반 매출로 바꾸려면 위탁출고를 지운 뒤 매출등록으로 넣으세요.");
+        }
+        consignmentService.deleteConsignOrder(orderNo, reason);
+        return createEntries(req);
+    }
+
+    /**
      * 등록 본문. {@code fixedEntryNo}·{@code fixedTradeSeq} 가 주어지면 <b>그 번호를 그대로</b>
      * 쓴다 — 주문 통째 수정({@link #replaceEntry})이 쓰는 길이다.
      *

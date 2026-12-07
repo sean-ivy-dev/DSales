@@ -127,6 +127,56 @@ public interface ConsignmentOutRepository extends JpaRepository<ConsignmentOut, 
             @org.springframework.data.repository.query.Param("from") java.time.LocalDate from,
             @org.springframework.data.repository.query.Param("to") java.time.LocalDate to);
 
+    /**
+     * 주문조회의 <b>네 칸 키</b>(거래일·거래처·학교·분류)에 해당하는 위탁출고.
+     * 위탁출고 수정·삭제가 대상 주문을 찾을 때 쓴다(PM 2026-12-07).
+     *
+     * <p>‼️키 규칙은 작업요청서·주문조회와 같다 — 학교·분류는 빈 값을 '' 로 맞춘다
+     * ({@code OrderProgress.orderKey}). 어긋나면 화면의 주문과 다른 위탁을 지운다.
+     */
+    @Query("""
+            select co from ConsignmentOut co join fetch co.product cp
+             where co.tradeDate = :tradeDate and co.partner.id = :partnerId
+               and coalesce(co.schoolCode, '') = :schoolCode
+               and coalesce(cp.salesDivision, '') = :tradeClass
+             order by co.id
+            """)
+    java.util.List<ConsignmentOut> findByOrderKey(
+            @org.springframework.data.repository.query.Param("tradeDate") java.time.LocalDate tradeDate,
+            @org.springframework.data.repository.query.Param("partnerId") Long partnerId,
+            @org.springframework.data.repository.query.Param("schoolCode") String schoolCode,
+            @org.springframework.data.repository.query.Param("tradeClass") String tradeClass);
+
+    /** 그 위탁출고들에 정산 이력이 있는가(되돌린 것 포함). 수정·삭제를 막는 근거다. */
+    @Query("select count(s) from ConsignmentSettlement s where s.consignmentOut.id in :ids")
+    long countSettlements(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> ids);
+
+    /** 그 위탁출고들에 반품 이력이 있는가(되돌린 것 포함). */
+    @Query("select count(r) from ConsignmentReturn r where r.consignmentOut.id in :ids")
+    long countReturns(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> ids);
+
+    /** 그 위탁출고들이 정산 초안에 담겨 있는가. */
+    @Query("select count(l) from SettlementDraftLine l where l.consignmentOut.id in :ids")
+    long countDraftLines(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> ids);
+
+    /**
+     * 같은 네 칸 키에 <b>등록번호 없는 매출</b>이 있는가 — 이관분이 위탁 발송과 같은 키를 쓸 수 있다.
+     * 있으면 발송 건은 지우지 않는다(그 매출의 작업요청서가 함께 사라진다).
+     */
+    @Query("""
+            select count(s) from Sale s
+             where s.salesDate = :tradeDate and s.partner.id = :partnerId
+               and coalesce(s.schoolCode, '') = :schoolCode
+               and coalesce(s.tradeClass, '') = :tradeClass
+               and (s.entryNo is null or s.entryNo = '')
+               and s.canceled = false
+            """)
+    long countLegacySalesOnKey(
+            @org.springframework.data.repository.query.Param("tradeDate") java.time.LocalDate tradeDate,
+            @org.springframework.data.repository.query.Param("partnerId") Long partnerId,
+            @org.springframework.data.repository.query.Param("schoolCode") String schoolCode,
+            @org.springframework.data.repository.query.Param("tradeClass") String tradeClass);
+
     /** 작업요청서에 실을 위탁출고 한 줄. */
     interface ConsignWorkOrderLine {
         java.time.LocalDate getTradeDate();

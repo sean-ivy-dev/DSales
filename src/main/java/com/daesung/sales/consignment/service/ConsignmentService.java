@@ -76,6 +76,111 @@ public class ConsignmentService {
     private final StatusHistoryService statusHistoryService;
     private final com.daesung.sales.school.repository.SchoolRepository schoolRepository;
     private final com.daesung.sales.logistics.service.ShipmentService shipmentService;
+    private final com.daesung.sales.logistics.repository.ShipmentRepository shipmentRepository;
+
+    /**
+     * 위탁출고 주문 삭제 — <b>발송 전에만</b>(PM 2026-12-07 · 발주처 12/4 #97764).
+     *
+     * <p>이고(물류→위탁)·미결·발송 건을 <b>한 트랜잭션</b>으로 없던 것으로 만든다.
+     * 위탁출고에는 매출이 없어(정산 때 선다 — 정본 2탭 1015행) 매출 수정 경로로는 고칠 수 없었다.
+     *
+     * <h3>막는 경우</h3>
+     * <ul>
+     *   <li>발송준비중·발송완료 — 이미 물류가 싸기 시작했거나 나갔다. 그 뒤는 <b>위탁 반품</b>이다</li>
+     *   <li>정산·반품·정산초안 이력이 하나라도 있음 — 되돌린 것이어도 장부에 이력이 섰다</li>
+     *   <li>마감된 달</li>
+     * </ul>
+     *
+     * <p>★재고는 <b>삭제</b>(soft delete)다, 취소(역분개)가 아니다 — 오입력을 없던 일로 만드는
+     * 것이라 기간 합계에 남으면 안 된다(재고 전표 삭제와 같은 규칙).
+     */
+    @Transactional
+    public com.daesung.sales.consignment.dto.ConsignOrderDeleteResponse deleteConsignOrder(
+            String orderNo, String reason) {
+        String[] k = (orderNo == null) ? new String[0] : orderNo.split("\\|", -1);
+        if (k.length != 4) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT,
+                    "위탁출고 주문번호가 아닙니다: " + orderNo
+                            + " — 주문조회에서 `consignment: true` 인 행의 orderNo 를 그대로 보내세요.");
+        }
+        LocalDate tradeDate;
+        Long partnerId;
+        try {
+            tradeDate = LocalDate.parse(k[0]);
+            partnerId = Long.valueOf(k[1]);
+        } catch (RuntimeException e) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "주문번호 형식이 틀렸습니다: " + orderNo);
+        }
+        String schoolCode = k[2];
+        String tradeClass = k[3];
+
+        List<ConsignmentOut> outs = consignmentOutRepository.findByOrderKey(
+                tradeDate, partnerId, schoolCode, tradeClass);
+        if (outs.isEmpty()) {
+            throw new BusinessException(ErrorCode.NOT_FOUND,
+                    "그 주문에 위탁출고가 없습니다: " + orderNo + " (위탁출고 주문만 이 경로로 지웁니다)");
+        }
+
+        var shipment = shipmentRepository.findKey(tradeDate, partnerId,
+                schoolCode.isEmpty() ? null : schoolCode, tradeClass.isEmpty() ? null : tradeClass, null)
+                .or(() -> shipmentRepository.findKey(tradeDate, partnerId, schoolCode, tradeClass, null));
+        if (shipment.isPresent()) {
+            var st = shipment.get().progressState();
+            if (st != com.daesung.sales.dsre.gateway.OrderState.RECEIVED
+                    && st != com.daesung.sales.dsre.gateway.OrderState.PREPARING) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT,
+                        "이미 " + st.label() + " 단계라 고치거나 지울 수 없습니다 — 접수완료·상품준비중에서만 됩니다."
+                                + " 나간 뒤에는 위탁 반품으로 처리하세요.");
+            }
+        }
+
+        List<Long> ids = outs.stream().map(ConsignmentOut::getId).toList();
+        if (consignmentOutRepository.countSettlements(ids) > 0
+                || consignmentOutRepository.countReturns(ids) > 0) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT,
+                    "정산 또는 반품 이력이 있어 지울 수 없습니다(되돌린 것 포함) — 장부에 이력이 섰습니다.");
+        }
+        if (consignmentOutRepository.countDraftLines(ids) > 0) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT,
+                    "정산 초안에 담겨 있어 지울 수 없습니다 — 초안에서 먼저 빼세요.");
+        }
+        periodLockService.assertNotLocked(tradeDate);
+
+        // ★값을 먼저 뽑아 둔다 — 재고 원자적 UPDATE 가 영속성 컨텍스트를 비워
+        //   엔티티가 떨어져 나간다(위탁 반품에서 같은 일을 겪었다).
+        List<String> outNos = new ArrayList<>();
+        int qty = 0;
+        StringBuilder memo = new StringBuilder("위탁출고 주문 삭제(").append(orderNo).append(") ");
+        for (ConsignmentOut co : outs) {
+            outNos.add(co.getSourceOutNo());
+            qty += co.getOriginalQty();
+            memo.append(co.getSourceOutNo()).append(' ').append(co.getProduct().getCode())
+                    .append(' ').append(co.getOriginalQty()).append("부 / ");
+        }
+        memo.append("사유: ").append(reason);
+        statusHistoryService.record(StatusEntityType.CONSIGNMENT_OUT, ids.get(0),
+                "deleted", "false", "true", memo.toString());
+        Long shipmentId = shipment.map(com.daesung.sales.logistics.entity.Shipment::getId).orElse(null);
+
+        String actor = currentAuditor.username();
+        for (String no : outNos) {
+            inventoryService.softDeleteByRefNo(no, actor);   // 이고 두 다리 + 잔량 원복
+        }
+        consignmentOutRepository.deleteAllByIdInBatch(ids);
+
+        boolean shipmentDeleted = false;
+        if (shipmentId != null && consignmentOutRepository.countLegacySalesOnKey(
+                tradeDate, partnerId, schoolCode, tradeClass) == 0) {
+            var sh = shipmentRepository.findById(shipmentId);
+            if (sh.isPresent()) {
+                sh.get().markDeleted(actor);
+                shipmentRepository.save(sh.get());
+                shipmentDeleted = true;
+            }
+        }
+        return new com.daesung.sales.consignment.dto.ConsignOrderDeleteResponse(
+                orderNo, outNos, qty, shipmentDeleted);
+    }
 
     /** 위탁출고. 품목마다 물류→위탁 이고 + 미결(OPEN) 생성. 한 트랜잭션. 매출 미발생. */
     @Transactional
