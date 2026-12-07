@@ -45,14 +45,18 @@ public record TransactionStatementResponse(
             @Schema(description = "공급단가(공급가액/수량)") long unitSupplyPrice,
             @Schema(description = "공급가액") long supplyAmount,
             @Schema(description = "세액") long tax,
-            @Schema(description = "회계구분") String category,
+            @Schema(description = """
+                    회계구분(SALE/FREE/RETURN). ‼️**`CONSIGN` = 위탁출고 미결 잔여 줄**(PM 2026-12-07) —
+                    금액이 정산 때 정해져 단가·공급가·세액이 0 이다. 화면은 그 칸을 비우고 비고에
+                    「위탁출고」를 찍는다. 합계는 수량(`pricedQty`)에만 들어가고 금액 합계엔 안 들어간다.""")
+            String category,
             @Schema(description = "비고") String memo
     ) {
     }
 
     /** 합계(유가 기준 금액, 무가는 수량만 별도). */
     public record Totals(
-            @Schema(description = "유가 수량 합") long pricedQty,
+            @Schema(description = "유가 수량 합 — **위탁출고(CONSIGN) 수량 포함**. 금액 합계엔 위탁이 안 들어간다") long pricedQty,
             @Schema(description = "공급가액 합") long supplyAmount,
             @Schema(description = "세액 합") long tax,
             @Schema(description = "합계(공급가액+세액)") long total,

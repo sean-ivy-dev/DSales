@@ -67,6 +67,7 @@ public class SaleReportService {
     private final InventoryTxnRepository inventoryTxnRepository;
     private final PartnerRepository partnerRepository;
     private final SupplierProperties supplier;
+    private final com.daesung.sales.consignment.repository.ConsignmentOutRepository consignmentOutRepository;
 
     /**
      * 순매출 집계(상품별 + 합계행). 취소 제외. 매출/증정/교사용/반품 버킷 + 순매출(매출−반품).
@@ -780,7 +781,33 @@ public class SaleReportService {
         java.util.Collection<SalesCategory> cats = (category != null)
                 ? List.of(category)
                 : List.of(SalesCategory.SALE, SalesCategory.FREE);
-        return saleRepository.statementSchools(partnerId, from, to, cats);
+        List<SaleRepository.StatementSchool> schools =
+                new ArrayList<>(saleRepository.statementSchools(partnerId, from, to, cats));
+        // ★위탁출고만 있는 학교도 발행 대상이다 — 명세서에 위탁 줄이 실리므로(PM 2026-12-07).
+        if (includesConsign(category)) {
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (var s : schools) {
+                seen.add(s.getSchoolCode());
+            }
+            for (var co : consignmentOutRepository.statementLines(partnerId, from, to)) {
+                String code = co.getSchoolCode();
+                if (code != null && !code.isBlank() && seen.add(code)) {
+                    String name = co.getSchoolName();
+                    schools.add(new SaleRepository.StatementSchool() {
+                        public String getSchoolCode() { return code; }
+                        public String getSchoolName() { return name; }
+                    });
+                }
+            }
+            schools.sort(java.util.Comparator.comparing(
+                    (SaleRepository.StatementSchool x) -> x.getSchoolName() == null ? "" : x.getSchoolName()));
+        }
+        return schools;
+    }
+
+    /** 거래명세서에 위탁 줄을 싣는 구분 — 매출(SALE)·전체(null)만. 반품명세서·무가에는 싣지 않는다. */
+    private static boolean includesConsign(SalesCategory category) {
+        return category == null || category == SalesCategory.SALE;
     }
 
     /**
@@ -788,6 +815,9 @@ public class SaleReportService {
      * 거래명세서를 학교별로 나누면 학교가 없는 매출이 어느 장에도 안 실린다 — 그 줄만 모을 때 쓴다.
      */
     public static final String NO_SCHOOL = "__NO_SCHOOL__";
+
+    /** 거래명세서 줄의 위탁출고 구분값(PM 2026-12-07). 회계구분이 아니라 표시용 구분이다. */
+    public static final String CONSIGN_CATEGORY = "CONSIGN";
 
     public TransactionStatementResponse transactionStatement(Long partnerId, LocalDate from, LocalDate to,
                                                              SalesCategory category) {
@@ -853,6 +883,30 @@ public class SaleReportService {
                 free.add(new TransactionStatementResponse.Line(++fSeq, label, p.getCode(), s.getQty(),
                         s.getUnitPrice(), s.getSupplyRate(), 0, 0, 0, cat, s.getMemo()));
                 fQty += s.getQty();
+            }
+        }
+
+        // ★위탁출고 미결 잔여를 유가 표에 섞는다(PM 2026-12-07, 프론트 02 §1).
+        //   단가·공급가·세액은 0 — 금액은 정산 때 정해진다(정본 2탭 1015행). 화면이 그 칸을 비우고
+        //   비고에 「위탁출고」를 찍는다. 수량은 「총 매출수량」(pricedQty)에 넣고 금액 합계엔 안 넣는다.
+        if (includesConsign(category)) {
+            String want = (schoolCode == null || schoolCode.isBlank()) ? null : schoolCode.trim();
+            for (var co : consignmentOutRepository.statementLines(partnerId, from, to)) {
+                String sc = co.getSchoolCode();
+                boolean noSchool = sc == null || sc.isBlank();
+                if (want != null && (NO_SCHOOL.equals(want) ? !noSchool : !want.equals(sc))) {
+                    continue;
+                }
+                Product p = co.getProduct();
+                String label = (p.getCatName() == null || p.getCatName().isEmpty())
+                        ? p.getName() : p.getCatName() + " / " + p.getName();
+                if (schoolName == null && co.getSchoolName() != null && !co.getSchoolName().isBlank()) {
+                    schoolName = co.getSchoolName();
+                }
+                int qty = co.getRemainingQty();
+                priced.add(new TransactionStatementResponse.Line(++pSeq, label, p.getCode(), qty,
+                        co.getUnitPrice(), co.getSupplyRate(), 0, 0, 0, CONSIGN_CATEGORY, null));
+                pQty += qty;
             }
         }
 

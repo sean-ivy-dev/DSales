@@ -105,6 +105,28 @@ public interface ConsignmentOutRepository extends JpaRepository<ConsignmentOut, 
             @org.springframework.data.repository.query.Param("from") java.time.LocalDate from,
             @org.springframework.data.repository.query.Param("to") java.time.LocalDate to);
 
+    /**
+     * 거래명세서에 실을 <b>위탁출고 미결 잔여</b>(PM 2026-12-07 — 한 표에 섞고 비고 「위탁출고」).
+     *
+     * <p>★<b>미결 잔여만</b>({@code remainingQty > 0}) — 정산된 만큼은 정산일에 <b>매출 줄</b>로
+     * 이미 실린다. 원출고를 그대로 실으면 부분정산 건이 두 번 세진다.
+     * <p>★기간은 <b>출고일</b>({@code tradeDate}) — 매출 줄은 정산일, 위탁 줄은 출고일이다.
+     * <p>상품 노출 조건은 출고/반품 조회({@code SaleRepository.CONSIGN_SHIPPED_WHERE})와 같다.
+     */
+    @Query("""
+            select co from ConsignmentOut co join fetch co.product cp
+             where co.partner.id = :partnerId
+               and co.tradeDate between :from and :to
+               and co.remainingQty > 0
+               and (coalesce(cp.stockManaged, true) = true
+                    or coalesce(cp.ledgerVisible, true) = true)
+             order by co.tradeDate, co.id
+            """)
+    java.util.List<ConsignmentOut> statementLines(
+            @org.springframework.data.repository.query.Param("partnerId") Long partnerId,
+            @org.springframework.data.repository.query.Param("from") java.time.LocalDate from,
+            @org.springframework.data.repository.query.Param("to") java.time.LocalDate to);
+
     /** 작업요청서에 실을 위탁출고 한 줄. */
     interface ConsignWorkOrderLine {
         java.time.LocalDate getTradeDate();
