@@ -109,8 +109,20 @@ public class SaleService {
                     "위탁출고 수정은 품목이 전부 위탁출고(CONSIGN_SHIP)여야 합니다 —"
                             + " 일반 매출로 바꾸려면 위탁출고를 지운 뒤 매출등록으로 넣으세요.");
         }
-        consignmentService.deleteConsignOrder(orderNo, reason);
-        return createEntries(req);
+        var deleted = consignmentService.deleteConsignOrder(orderNo, reason);
+        SalesEntryResponse created = createEntries(req);
+        if (deleted.notice() == null) {
+            return created;
+        }
+        // ★상품준비중이었으면 그 단계를 잇고, 물류에 다시 알리라는 안내를 붙인다(PM 2026-12-07).
+        consignmentService.carryIntakeState(
+                created.items().stream().map(SalesEntryResponse.Line::salesNo).toList(),
+                com.daesung.sales.dsre.gateway.OrderState.valueOf(deleted.previousState()));
+        List<SalesEntryResponse.Warning> warnings = new ArrayList<>(
+                created.warnings() == null ? List.of() : created.warnings());
+        warnings.add(new SalesEntryResponse.Warning("REPRINT_WORK_ORDER", null, null, 0, 0, 0, deleted.notice()));
+        return new SalesEntryResponse(created.partnerId(), created.partnerName(), created.entryNo(),
+                created.tradeSeq(), created.items(), warnings);
     }
 
     /**

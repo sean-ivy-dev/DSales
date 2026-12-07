@@ -130,6 +130,53 @@ class ConsignOrderEditIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("★상품준비중에서 수정 — 새 주문도 상품준비중으로 이어져 작업요청서에 남고, 재출력 안내가 붙는다")
+    void 상품준비중_수정_단계유지() {
+        String day = "2049-04-06";
+        String orderNo = register(day, 8);
+        handOverToLogistics(day, day, partner);
+
+        JsonNode r = put("/consignment/orders", Map.of("orderNo", orderNo, "reason", "수량 정정",
+                "entry", entry(day, 5, "CONSIGN_SHIP")));
+        assertThat(r.path("success").asBoolean()).as("%s", r).isTrue();
+        boolean notice = false;
+        for (JsonNode w : data(r).path("warnings")) {
+            if ("REPRINT_WORK_ORDER".equals(w.path("code").asText())) {
+                notice = w.path("message").asText().contains("작업요청서를 다시 출력");
+            }
+        }
+        assertThat(notice).as("재출력 안내: %s", r).isTrue();
+
+        JsonNode wo = data(get("/logistics/work-orders?fromDate=" + day + "&toDate=" + day
+                + "&partnerId=" + partner)).path("content");
+        long live = 0;
+        for (JsonNode w : wo) {
+            if (!w.path("deleted").asBoolean()) {
+                assertThat(w.path("progressState").asText()).isEqualTo("PREPARING");
+                live += w.path("totalQty").asLong();
+            }
+        }
+        assertThat(live).as("물류가 새 수량을 본다: %s", wo).isEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("안내 문구 — 상품준비중 삭제는 있고, 접수완료 삭제는 없다")
+    void 삭제_안내() {
+        String d1 = "2049-04-07";
+        String o1 = register(d1, 2);
+        JsonNode a = data(del("/consignment/orders", Map.of("orderNo", o1, "reason", "x")));
+        assertThat(a.path("previousState").asText()).isEqualTo("RECEIVED");
+        assertThat(a.path("notice").isMissingNode() || a.path("notice").isNull()).as("%s", a).isTrue();
+
+        String d2 = "2049-04-08";
+        String o2 = register(d2, 2);
+        handOverToLogistics(d2, d2, partner);
+        JsonNode b = data(del("/consignment/orders", Map.of("orderNo", o2, "reason", "x")));
+        assertThat(b.path("previousState").asText()).isEqualTo("PREPARING");
+        assertThat(b.path("notice").asText()).contains("작업요청서를 다시 출력");
+    }
+
+    @Test
     @DisplayName("수정으로 일반 매출로 바꾸려 하면 거부 — 그 길은 삭제 후 매출등록")
     void 수정_일반매출_거부() {
         String day = "2049-04-03";

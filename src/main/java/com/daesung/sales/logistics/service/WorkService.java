@@ -448,10 +448,16 @@ public class WorkService {
         //     화면이 흔들리지 않는다.
         //   ‼️나머지 발송은 **줄 0**이 된다 — 작업요청서에 「쌀 것 없는 지시」로 보인다.
         //     그게 사실이다(그 발송에 대응하는 줄을 특정할 수 없다). 합계를 맞추는 쪽을 택했다.
+        //   ‼️**살아 있는 발송을 먼저 고른다**(2026-12-07). 위탁출고 수정은 옛 발송을 지우고 같은 키로
+        //     새 발송을 만든다 — 그때 "가장 작은 id" 만 보면 줄이 **지운 발송**에 붙고, 물류가 보는
+        //     살아 있는 작업요청서는 **줄 0개**가 된다. 살아 있는 것이 하나도 없을 때만 지운 것에 붙인다.
         Map<String, Long> lineOwner = new LinkedHashMap<>();
+        Map<String, Long> deletedOwner = new LinkedHashMap<>();
         for (Shipment s : shipments) {
-            lineOwner.merge(lookupKey(s), s.getId(), Math::min);
+            (s.getDeletedAt() == null ? lineOwner : deletedOwner)
+                    .merge(lookupKey(s), s.getId(), Math::min);
         }
+        deletedOwner.forEach(lineOwner::putIfAbsent);
 
         List<WorkOrderResponse> out = new ArrayList<>();
         // ★삭제된 건도 함께 읽는다(레거시와 같다 — 취소선으로 보여주고 작업 대상에서만 뺀다).

@@ -124,8 +124,11 @@ public class ConsignmentService {
         var shipment = shipmentRepository.findKey(tradeDate, partnerId,
                 schoolCode.isEmpty() ? null : schoolCode, tradeClass.isEmpty() ? null : tradeClass, null)
                 .or(() -> shipmentRepository.findKey(tradeDate, partnerId, schoolCode, tradeClass, null));
+        com.daesung.sales.dsre.gateway.OrderState previous =
+                shipment.map(com.daesung.sales.logistics.entity.Shipment::progressState)
+                        .orElse(com.daesung.sales.dsre.gateway.OrderState.RECEIVED);
         if (shipment.isPresent()) {
-            var st = shipment.get().progressState();
+            var st = previous;
             if (st != com.daesung.sales.dsre.gateway.OrderState.RECEIVED
                     && st != com.daesung.sales.dsre.gateway.OrderState.PREPARING) {
                 throw new BusinessException(ErrorCode.INVALID_INPUT,
@@ -178,8 +181,37 @@ public class ConsignmentService {
                 shipmentDeleted = true;
             }
         }
+        boolean wasPreparing = previous == com.daesung.sales.dsre.gateway.OrderState.PREPARING;
         return new com.daesung.sales.consignment.dto.ConsignOrderDeleteResponse(
-                orderNo, outNos, qty, shipmentDeleted);
+                orderNo, outNos, qty, shipmentDeleted, previous.name(),
+                wasPreparing ? com.daesung.sales.consignment.dto.ConsignOrderDeleteResponse.REPRINT_NOTICE : null);
+    }
+
+    /**
+     * 수정으로 새로 생긴 위탁출고의 발송 건에 <b>지우기 전 진행상태를 이어 준다</b>.
+     *
+     * <p>‼️새 발송 건은 기본값이 접수완료라 <b>작업요청서에서 빠진다</b>. 상품준비중에서 수정하면
+     * 물류 화면에서 그 주문이 사라지고, 「다시 출력해 전달」할 수도 없게 된다(2026-12-07 확인).
+     * 이미 물류로 넘긴 주문이므로 그 단계를 그대로 잇는 것이 사실과 맞다.
+     */
+    @Transactional
+    public void carryIntakeState(List<String> outNos, com.daesung.sales.dsre.gateway.OrderState state) {
+        if (state == null || state == com.daesung.sales.dsre.gateway.OrderState.RECEIVED) {
+            return;
+        }
+        java.util.Set<Long> done = new java.util.HashSet<>();
+        for (String no : outNos) {
+            consignmentOutRepository.findBySourceOutNo(no).ifPresent(co -> {
+                String sc = co.getSchoolCode();
+                String tc = co.getProduct().getSalesDivision();
+                shipmentRepository.findKey(co.getTradeDate(), co.getPartner().getId(), sc, tc, null)
+                        .filter(sh -> done.add(sh.getId()))
+                        .ifPresent(sh -> {
+                            sh.applyIntakeState(state);
+                            shipmentRepository.save(sh);
+                        });
+            });
+        }
     }
 
     /** 위탁출고. 품목마다 물류→위탁 이고 + 미결(OPEN) 생성. 한 트랜잭션. 매출 미발생. */
