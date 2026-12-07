@@ -105,6 +105,39 @@ class ConsignOrderEntryIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("★주문 조회가 위탁출고 주문임을 알린다(consignment) — 일반 주문은 false (PM 12/07 (가)안)")
+    void 주문조회_위탁표시() {
+        // 다른 테스트와 날짜를 달리해 주문 한 줄로 갈라 본다(네 칸 키 = 일자·거래처·학교·분류).
+        String consignDay = "2048-05-21";
+        String saleDay = "2048-05-22";
+        assertThat(post("/sales/entries", Map.of("salesDate", consignDay,
+                "partnerId", partner, "warehouseId", main, "items", List.of(item(3))))
+                .path("success").asBoolean()).isTrue();
+        assertThat(post("/sales/entries", Map.of("salesDate", saleDay,
+                "partnerId", partner, "warehouseId", main,
+                "items", List.of(Map.of("productId", book, "shipmentType", "NORMAL_SHIP", "qty", 2,
+                        "unitPrice", 10000, "supplyRate", 70))))
+                .path("success").asBoolean()).isTrue();
+
+        JsonNode consignRaw = get("/orders?fromDate=" + consignDay + "&toDate=" + consignDay
+                + "&partnerId=" + partner);
+        JsonNode consignRows = data(consignRaw).path("content");
+        assertThat(consignRows.size()).as("%s", consignRaw).isEqualTo(1);
+        JsonNode c = consignRows.get(0);
+        assertThat(c.path("consignment").asBoolean()).as("위탁출고 주문: %s", c).isTrue();
+        assertThat(c.path("orderLabel").asText()).as("등록번호가 없어 발송 번호로 보인다").startsWith("#");
+        assertThat(c.path("lines").get(0).path("consignment").asBoolean()).isTrue();
+
+        JsonNode saleRows = data(get("/orders?fromDate=" + saleDay + "&toDate=" + saleDay
+                + "&partnerId=" + partner)).path("content");
+        assertThat(saleRows.size()).as("%s", saleRows).isEqualTo(1);
+        JsonNode n = saleRows.get(0);
+        assertThat(n.has("consignment")).as("false 여도 칸은 내려간다").isTrue();
+        assertThat(n.path("consignment").asBoolean()).as("일반 주문: %s", n).isFalse();
+        assertThat(n.path("lines").get(0).path("consignment").asBoolean()).isFalse();
+    }
+
+    @Test
     @DisplayName("재고가 물류창고 → 위탁창고로 옮겨진다(자동이고)")
     void 자동이고() {
         JsonNode r = post("/sales/entries", Map.of("salesDate", DAY,

@@ -113,5 +113,15 @@ public record SalesOrderRow(
         List<Integer> reqCds,
 
         @Schema(description = "주문 도서 줄")
-        List<WorkOrderResponse.Line> lines
+        List<WorkOrderResponse.Line> lines,
+
+        @Schema(description = """
+                **위탁출고 주문인지**(PM 2026-12-07 (가)안) — 줄 가운데 위탁출고 줄이
+                **하나라도** 있으면 true.
+
+                ★위탁출고는 등록번호(`E-…`)가 없어 `orderLabel` 이 `#발송번호` 로 보이고,
+                매출 줄이 없어 매출 수정 경로로 고칠 수 없다. 화면이 그걸 「이관된 옛 주문」과
+                **가를 값이 없어** 틀린 안내를 냈다(발주처 12/4 #97764). 줄 단위는
+                `lines[].consignment`.""")
+        boolean consignment
 ) { }

@@ -212,7 +212,8 @@ public class SalesOrderQueryService {
                 allDeleted,
                 deliveryType, (deliveryType == null) ? null : deliveryType.label(),
                 receiverName, receiverPhone, receiverEmail, zipCode, address,
-                qty, amount, shipmentIds, new ArrayList<>(reqCds), lines);
+                qty, amount, shipmentIds, new ArrayList<>(reqCds), lines,
+                lines.stream().anyMatch(WorkOrderResponse.Line::consignment));
     }
 
     private static String blankToNull(String v) {
