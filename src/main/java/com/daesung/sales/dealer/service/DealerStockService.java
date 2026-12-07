@@ -19,6 +19,8 @@ import com.daesung.sales.product.dto.PartnerProductStockSeedResult;
 import com.daesung.sales.product.repository.SalesDivisionRepository;
 import com.daesung.sales.sale.dto.DealerStockPostCutoverAgg;
 import com.daesung.sales.sale.repository.SaleRepository;
+import com.daesung.sales.product.dto.PartnerProductStockDeleteBulkRequest;
+import com.daesung.sales.product.dto.PartnerProductStockDeleteResult;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -285,6 +287,53 @@ public class DealerStockService {
 
     private static int zeroIfNull(Integer v) {
         return (v == null) ? 0 : v;
+    }
+
+    /**
+     * [관리자] 재고현황 행 <b>일괄 삭제</b>. PM 확정 2026-12-07 (가)안.
+     *
+     * <p>‼️<b>왜 필요한가</b> — 시딩은 <b>덮어쓰기만</b> 한다. 이관으로 들어온 행 중
+     * 거래 안 하는 곳·폐기 예정 도서를 <b>빼야</b> 하는데 지우는 길이 없었다.
+     * 수량을 0 으로 덮으면 줄이 남아 화면에 계속 보인다.
+     *
+     * <p>★<b>없는 줄은 오류가 아니다</b>({@code notFound} 로 센다) — 두 번 돌려도 같은
+     * 결과가 되게 한다. 중간에 끊겨 다시 돌릴 때 앞부분에서 멈추면 안 된다.
+     *
+     * <p>★<b>지운 값을 돌려준다</b>({@code removed}) — 되돌려야 할 때 그 값으로 시딩하면
+     * 원래대로 간다. 지우기 전 숫자를 남기지 않으면 복구할 길이 없다.
+     */
+    @Transactional
+    public PartnerProductStockDeleteResult deleteRows(
+            List<PartnerProductStockDeleteBulkRequest.Item> items) {
+        int deleted = 0;
+        int notFound = 0;
+        List<PartnerProductStockDeleteResult.Failure> failures = new ArrayList<>();
+        List<PartnerProductStockDeleteResult.Removed> removed = new ArrayList<>();
+        for (PartnerProductStockDeleteBulkRequest.Item it : items) {
+            try {
+                Partner partner = requirePartner(it.partnerCode());
+                Product product = productRepository.findByCode(it.productCode())
+                        .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND,
+                                "도서를 찾을 수 없습니다: " + it.productCode()));
+                var row = stockRepository.findByPartnerIdAndProductId(
+                        partner.getId(), product.getId()).orElse(null);
+                if (row == null) {
+                    notFound++;
+                    continue;
+                }
+                removed.add(new PartnerProductStockDeleteResult.Removed(
+                        it.partnerCode(), it.productCode(),
+                        row.getPurchaseQty(), row.getReturnQty(), row.getStockQty(),
+                        row.getStockUpdatedOn()));
+                stockRepository.delete(row);
+                deleted++;
+            } catch (BusinessException e) {
+                failures.add(new PartnerProductStockDeleteResult.Failure(
+                        it.partnerCode(), it.productCode(), e.getMessage()));
+            }
+        }
+        return new PartnerProductStockDeleteResult(
+                items.size(), deleted, notFound, failures, removed);
     }
 
     private Partner requirePartner(String partnerCode) {

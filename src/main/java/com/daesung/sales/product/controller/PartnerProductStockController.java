@@ -11,6 +11,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import com.daesung.sales.product.dto.PartnerProductStockDeleteBulkRequest;
+import com.daesung.sales.product.dto.PartnerProductStockDeleteResult;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -58,6 +61,28 @@ public class PartnerProductStockController {
     public ApiResponse<PartnerProductStockSeedResult> seedBaseline(
             @Valid @RequestBody PartnerProductStockSeedBulkRequest req) {
         return ApiResponse.success(dealerStockService.seedBaselineBulk(req.items()));
+    }
+
+    @Operation(summary = "★[관리자] 재고현황 행 일괄 삭제",
+            description = """
+                    거래처×도서 행을 **실제로 지운다**. PM 확정 2026-12-07 (가)안.
+
+                    ‼️**왜 필요한가** — 시딩(`/seed-baseline`)은 **덮어쓰기만** 한다.
+                    이관으로 들어온 행 중 **거래 안 하는 곳 · 폐기 예정 도서를 빼야** 하는데
+                    지우는 길이 없었다. 수량을 0 으로 덮으면 **줄이 남아 화면에 계속 보인다**.
+
+                    ★**없는 줄은 오류가 아니다**(`notFound` 로 센다) — 두 번 돌려도 같은 결과다.
+                    중간에 끊겨 다시 돌릴 때 앞부분에서 멈추면 안 된다.
+
+                    ★**지운 값을 돌려준다**(`removed`) — 되돌려야 하면 그 값으로 다시 시딩하면
+                    원래대로 간다. **지우기 전 숫자를 남기지 않으면 복구할 길이 없다.**
+
+                    ‼️**하드 삭제다.** 재고현황은 거래처가 직접 적는 숫자이고, 논리삭제를 두면
+                    그 행이 다시 올라올 때 「살아 있는 행이 둘」이 되는 길이 생긴다.""")
+    @DeleteMapping
+    public ApiResponse<PartnerProductStockDeleteResult> deleteRows(
+            @Valid @RequestBody PartnerProductStockDeleteBulkRequest req) {
+        return ApiResponse.success(dealerStockService.deleteRows(req.items()));
     }
 
     @Operation(summary = "재고현황 매입·반품 자동집계 전환일 조회",
