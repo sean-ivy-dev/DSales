@@ -197,6 +197,25 @@ class DirectMaterialConsumeIntegrationTest extends IntegrationTestSupport {
                 .as("‼️세트 구성회차 쪽은 깎이지 않는다(이중 차감 방지)").isEqualTo(beforeSet);
     }
 
+    @Test
+    @DisplayName("‼️(12/1 0회차 재현) 자재 입고 전 · 교사용 출고 — 직접 연결 공통 자재가 빠지는가")
+    void 재현_자재입고전_교사용출고() {
+        Long zero = book("DMZ" + SFX, false);
+        Long m = createId("/masters/materials", Map.of(
+                "code", "DMZM" + SFX, "name", "0회차 해설지", "materialType", "EXAM_PAPER"));
+        assertThat(post("/masters/products/" + zero + "/materials",
+                Map.of("materialId", m, "qtyPerSet", 1)).path("success").asBoolean()).isTrue();
+        // 자재 입고 없음 — 12/1 운영과 같은 상태
+        JsonNode r = post("/sales/entries", Map.of(
+                "salesDate", DATE, "partnerId", partner, "warehouseId", warehouse,
+                "items", List.of(Map.of("productId", zero, "shipmentType", "TEACHER_USE",
+                        "qty", 20, "unitPrice", 10_000, "supplyRate", 70))));
+        assertThat(r.path("success").asBoolean()).as("%s", r).isTrue();
+        System.out.println("REPRO-12/1 material qty after = " + materialQty(m)
+                + " / rows=" + data(get("/stock/materials?materialId=" + m + "&warehouseId=" + warehouse)));
+        assertThat(materialQty(m)).as("자재 입고 전이어도 -20 으로 빠져야 한다").isEqualTo(-20);
+    }
+
     private int materialQty(Long materialId) {
         JsonNode rows = data(get("/stock/materials?materialId=" + materialId
                 + "&warehouseId=" + warehouse));
