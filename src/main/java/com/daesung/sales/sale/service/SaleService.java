@@ -1486,6 +1486,8 @@ public class SaleService {
         //   (프론트 실측 2026-11-02 I-4: 리브커넥스 70부·마이맥북스 10부가 0으로 나왔다).
         //   ‼️금액은 더하지 않는다 — 위탁출고는 매출이 아직 서지 않았다(미결).
         if (shippedOnly) {
+            boolean outOk = consignOutOk(categories, shipmentTypes);
+            boolean retOk = consignRetOk(categories, shipmentTypes);
             List<Object[]> cons = byProduct
                     ? saleRepository.consignGroupTotalsByProduct(from, to,
                             MultiSelect.isAny(partnerIds), MultiSelect.orPlaceholder(partnerIds, 0L),
@@ -1493,7 +1495,12 @@ public class SaleService {
                             MultiSelect.orPlaceholder(schoolCodes, "\u0000"),
                             MultiSelect.isAny(productIds), MultiSelect.orPlaceholder(productIds, 0L),
                             MultiSelect.isAny(divisionCodes),
-                            MultiSelect.orPlaceholder(divisionCodes, "\u0000"), kw)
+                            MultiSelect.orPlaceholder(divisionCodes, "\u0000"), kw,
+                            outOk, MultiSelect.isAny(warehouseIds), MultiSelect.orPlaceholder(warehouseIds, 0L),
+                            MultiSelect.isAny(normalizePairs(partnerSchools)),
+                            MultiSelect.orPlaceholder(normalizePairs(partnerSchools), "\u0000"),
+                            MultiSelect.isAny(salesChannels), hasUnclassifiedChannel(salesChannels),
+                            MultiSelect.orPlaceholder(namedChannels(salesChannels), "\u0000"), tradeSeq)
                     : byDate
                     ? saleRepository.consignGroupTotalsByDate(from, to,
                             MultiSelect.isAny(partnerIds), MultiSelect.orPlaceholder(partnerIds, 0L),
@@ -1501,15 +1508,66 @@ public class SaleService {
                             MultiSelect.orPlaceholder(schoolCodes, "\u0000"),
                             MultiSelect.isAny(productIds), MultiSelect.orPlaceholder(productIds, 0L),
                             MultiSelect.isAny(divisionCodes),
-                            MultiSelect.orPlaceholder(divisionCodes, "\u0000"), kw)
+                            MultiSelect.orPlaceholder(divisionCodes, "\u0000"), kw,
+                            outOk, MultiSelect.isAny(warehouseIds), MultiSelect.orPlaceholder(warehouseIds, 0L),
+                            MultiSelect.isAny(normalizePairs(partnerSchools)),
+                            MultiSelect.orPlaceholder(normalizePairs(partnerSchools), "\u0000"),
+                            MultiSelect.isAny(salesChannels), hasUnclassifiedChannel(salesChannels),
+                            MultiSelect.orPlaceholder(namedChannels(salesChannels), "\u0000"), tradeSeq)
                     : saleRepository.consignGroupTotalsByPartner(from, to,
                             MultiSelect.isAny(partnerIds), MultiSelect.orPlaceholder(partnerIds, 0L),
                             MultiSelect.isAny(schoolCodes),
                             MultiSelect.orPlaceholder(schoolCodes, "\u0000"),
                             MultiSelect.isAny(productIds), MultiSelect.orPlaceholder(productIds, 0L),
                             MultiSelect.isAny(divisionCodes),
-                            MultiSelect.orPlaceholder(divisionCodes, "\u0000"), kw);
+                            MultiSelect.orPlaceholder(divisionCodes, "\u0000"), kw,
+                            outOk, MultiSelect.isAny(warehouseIds), MultiSelect.orPlaceholder(warehouseIds, 0L),
+                            MultiSelect.isAny(normalizePairs(partnerSchools)),
+                            MultiSelect.orPlaceholder(normalizePairs(partnerSchools), "\u0000"),
+                            MultiSelect.isAny(salesChannels), hasUnclassifiedChannel(salesChannels),
+                            MultiSelect.orPlaceholder(namedChannels(salesChannels), "\u0000"), tradeSeq);
             for (Object[] r : cons) {
+                String key = String.valueOf(r[0]);
+                names.putIfAbsent(key, String.valueOf(r[1]));
+                merged.computeIfAbsent(key, k -> new long[4])[0] += ((Number) r[2]).longValue();
+            }
+            // ★위탁 **반품** 줄도 더한다(2026-12-08) — 목록엔 나오는데 소계엔 없어 「반품만」 소계가 어긋났다.
+            List<Object[]> rets = byProduct
+                    ? saleRepository.consignReturnGroupTotalsByProduct(from, to,
+                            MultiSelect.isAny(partnerIds), MultiSelect.orPlaceholder(partnerIds, 0L),
+                            MultiSelect.isAny(schoolCodes), MultiSelect.orPlaceholder(schoolCodes, "\u0000"),
+                            MultiSelect.isAny(productIds), MultiSelect.orPlaceholder(productIds, 0L),
+                            MultiSelect.isAny(divisionCodes), MultiSelect.orPlaceholder(divisionCodes, "\u0000"),
+                            kw,
+                            retOk, MultiSelect.isAny(warehouseIds), MultiSelect.orPlaceholder(warehouseIds, 0L),
+                            MultiSelect.isAny(normalizePairs(partnerSchools)),
+                            MultiSelect.orPlaceholder(normalizePairs(partnerSchools), "\u0000"),
+                            MultiSelect.isAny(salesChannels), hasUnclassifiedChannel(salesChannels),
+                            MultiSelect.orPlaceholder(namedChannels(salesChannels), "\u0000"), tradeSeq)
+                    : byDate
+                    ? saleRepository.consignReturnGroupTotalsByDate(from, to,
+                            MultiSelect.isAny(partnerIds), MultiSelect.orPlaceholder(partnerIds, 0L),
+                            MultiSelect.isAny(schoolCodes), MultiSelect.orPlaceholder(schoolCodes, "\u0000"),
+                            MultiSelect.isAny(productIds), MultiSelect.orPlaceholder(productIds, 0L),
+                            MultiSelect.isAny(divisionCodes), MultiSelect.orPlaceholder(divisionCodes, "\u0000"),
+                            kw,
+                            retOk, MultiSelect.isAny(warehouseIds), MultiSelect.orPlaceholder(warehouseIds, 0L),
+                            MultiSelect.isAny(normalizePairs(partnerSchools)),
+                            MultiSelect.orPlaceholder(normalizePairs(partnerSchools), "\u0000"),
+                            MultiSelect.isAny(salesChannels), hasUnclassifiedChannel(salesChannels),
+                            MultiSelect.orPlaceholder(namedChannels(salesChannels), "\u0000"), tradeSeq)
+                    : saleRepository.consignReturnGroupTotalsByPartner(from, to,
+                            MultiSelect.isAny(partnerIds), MultiSelect.orPlaceholder(partnerIds, 0L),
+                            MultiSelect.isAny(schoolCodes), MultiSelect.orPlaceholder(schoolCodes, "\u0000"),
+                            MultiSelect.isAny(productIds), MultiSelect.orPlaceholder(productIds, 0L),
+                            MultiSelect.isAny(divisionCodes), MultiSelect.orPlaceholder(divisionCodes, "\u0000"),
+                            kw,
+                            retOk, MultiSelect.isAny(warehouseIds), MultiSelect.orPlaceholder(warehouseIds, 0L),
+                            MultiSelect.isAny(normalizePairs(partnerSchools)),
+                            MultiSelect.orPlaceholder(normalizePairs(partnerSchools), "\u0000"),
+                            MultiSelect.isAny(salesChannels), hasUnclassifiedChannel(salesChannels),
+                            MultiSelect.orPlaceholder(namedChannels(salesChannels), "\u0000"), tradeSeq);
+            for (Object[] r : rets) {
                 String key = String.valueOf(r[0]);
                 names.putIfAbsent(key, String.valueOf(r[1]));
                 merged.computeIfAbsent(key, k -> new long[4])[0] += ((Number) r[2]).longValue();
@@ -1767,7 +1825,8 @@ public class SaleService {
                 MultiSelect.orPlaceholder(normalizePairs(partnerSchools), "\u0000"),
                 MultiSelect.isAny(salesChannels), hasUnclassifiedChannel(salesChannels),
                 MultiSelect.orPlaceholder(namedChannels(salesChannels), "\u0000"),
-                kw, tradeSeq, true, lectures, includeCanceled, rowPage);
+                kw, tradeSeq, true, lectures, includeCanceled,
+                consignOutOk(categories, shipmentTypes), consignRetOk(categories, shipmentTypes), rowPage);
 
         long total = saleRepository.countShippedSales(from, to,
                 MultiSelect.isAny(categories),
@@ -1789,7 +1848,12 @@ public class SaleService {
                 MultiSelect.isAny(schoolCodes), MultiSelect.orPlaceholder(schoolCodes, "\u0000"),
                 MultiSelect.isAny(productIds), MultiSelect.orPlaceholder(productIds, 0L),
                 MultiSelect.isAny(divisionCodes), MultiSelect.orPlaceholder(divisionCodes, "\u0000"),
-                kw)
+                kw,
+                consignOutOk(categories, shipmentTypes), MultiSelect.isAny(warehouseIds), MultiSelect.orPlaceholder(warehouseIds, 0L),
+                MultiSelect.isAny(normalizePairs(partnerSchools)),
+                MultiSelect.orPlaceholder(normalizePairs(partnerSchools), "\u0000"),
+                MultiSelect.isAny(salesChannels), hasUnclassifiedChannel(salesChannels),
+                MultiSelect.orPlaceholder(namedChannels(salesChannels), "\u0000"), tradeSeq)
                 // ★반품 줄도 **총 건수에 더한다**. 빼먹으면 목록엔 나오는데 페이지 수가 모자라
                 //   마지막 쪽의 반품이 통째로 안 보인다(SQL 페이징이라 화면에서 못 고친다).
                 + saleRepository.countShippedConsignReturn(from, to,
@@ -1797,7 +1861,12 @@ public class SaleService {
                 MultiSelect.isAny(schoolCodes), MultiSelect.orPlaceholder(schoolCodes, "\u0000"),
                 MultiSelect.isAny(productIds), MultiSelect.orPlaceholder(productIds, 0L),
                 MultiSelect.isAny(divisionCodes), MultiSelect.orPlaceholder(divisionCodes, "\u0000"),
-                kw);
+                kw,
+                consignRetOk(categories, shipmentTypes), MultiSelect.isAny(warehouseIds), MultiSelect.orPlaceholder(warehouseIds, 0L),
+                MultiSelect.isAny(normalizePairs(partnerSchools)),
+                MultiSelect.orPlaceholder(normalizePairs(partnerSchools), "\u0000"),
+                MultiSelect.isAny(salesChannels), hasUnclassifiedChannel(salesChannels),
+                MultiSelect.orPlaceholder(namedChannels(salesChannels), "\u0000"), tradeSeq);
 
         // 페이지 안의 id 만 모아 **한 번에** 읽는다(행마다 읽으면 N+1이다).
         List<Long> saleIds = new ArrayList<>();
@@ -1871,18 +1940,47 @@ public class SaleService {
      */
     private Sale returnViewOf(com.daesung.sales.consignment.entity.ConsignmentReturn cr) {
         var co = cr.getConsignmentOut();
-        return Sale.forConsignmentReturnView(cr.getReturnNo(), co.getSourceOutNo(),
+        Sale v = Sale.forConsignmentReturnView(cr.getReturnNo(), co.getSourceOutNo(),
                 cr.getProcessedDate(), co.getPartner(), co.getProduct(),
                 co.getUnitPrice(), co.getSupplyRate(), cr.getReturnQty(),
                 co.getSchoolCode(), co.getSchoolName(),
                 consignmentService.consignWarehouseOrNull(co));
+        // 반품 줄도 원 위탁출고의 번호·거래순번을 보인다 — 어느 주문의 반품인지 짚을 수 있게.
+        v.applyConsignViewKeys(co.getSourceOutNo(), consignTradeSeq(co));
+        return v;
     }
 
     private Sale viewOf(com.daesung.sales.consignment.entity.ConsignmentOut co) {
-        return Sale.forConsignmentView(co.getSourceOutNo(), co.getTradeDate(), co.getPartner(),
+        Sale v = Sale.forConsignmentView(co.getSourceOutNo(), co.getTradeDate(), co.getPartner(),
                 co.getProduct(), co.getUnitPrice(), co.getSupplyRate(), co.getOriginalQty(),
                 co.getSchoolCode(), co.getSchoolName(), consignmentService.consignWarehouseOrNull(co));
+        // ★등록번호 칸 = 위탁출고번호, 거래순번 = 그 주문의 거래순번(PM 2026-12-08).
+        //   위탁출고는 정산 전엔 매출 등록 건이 아니라 E- 등록번호가 없다 — 빈칸이면 발주처가 오류로 본다.
+        v.applyConsignViewKeys(co.getSourceOutNo(), consignTradeSeq(co));
+        return v;
     }
+
+    /** 그 위탁출고가 만든 주문(발송 건)의 거래순번. 없으면 null. */
+    private Integer consignTradeSeq(com.daesung.sales.consignment.entity.ConsignmentOut co) {
+        return shipmentService.consignTradeSeq(co.getTradeDate(), co.getPartner().getId(),
+                co.getSchoolCode(), co.getProduct().getSalesDivision());
+    }
+
+    /**
+     * 위탁출고 줄('C')이 이 조건에 걸리나 — <b>화면에 보이는 값</b>으로 판정한다(2026-12-08).
+     * 위탁출고 줄은 회계구분 <b>매출(SALE)</b> · 출고유형 <b>위탁출고(CONSIGN_SHIP)</b>로 보인다.
+     */
+    private static boolean consignOutOk(List<SalesCategory> categories, List<ShipmentType> shipmentTypes) {
+        return (MultiSelect.isAny(categories) || categories.contains(SalesCategory.SALE))
+                && (MultiSelect.isAny(shipmentTypes) || shipmentTypes.contains(ShipmentType.CONSIGN_SHIP));
+    }
+
+    /** 위탁반품 줄('R')이 걸리나 — 회계구분 <b>반품(RETURN)</b> · 출고유형 <b>반품(RETURN)</b>으로 보인다. */
+    private static boolean consignRetOk(List<SalesCategory> categories, List<ShipmentType> shipmentTypes) {
+        return (MultiSelect.isAny(categories) || categories.contains(SalesCategory.RETURN))
+                && (MultiSelect.isAny(shipmentTypes) || shipmentTypes.contains(ShipmentType.RETURN));
+    }
+
 
     /**
      * 매출 한 줄 → 응답. <b>두 경로(일반 조회·출고/반품 조회)가 같은 매핑을 쓴다</b> —
