@@ -6,8 +6,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -52,11 +50,12 @@ public class AligoClient {
     /**
      * 문자 한 통.
      *
+     * @param imageContent 붙일 이미지(없으면 {@code null}). ‼️문자는 <b>1개</b>만 나간다
      * @param testMode ‼️켜면 <b>실제로 나가지 않고 과금도 없다</b>. 시험 서버에서 켠다
      * @return 성공이면 {@code null}, 실패면 사유
      */
-    public String send(String sender, String title, String body,
-                       String receiver, Path image, boolean testMode) {
+    public String send(String sender, String title, String body, String receiver,
+                       String imageName, byte[] imageContent, boolean testMode) {
         if (!usable()) {
             return "문자 발송 계정이 설정되지 않았습니다(daesung.aligo.user-id·key).";
         }
@@ -78,16 +77,9 @@ public class AligoClient {
         text(parts, boundary, "rtime", "");
         text(parts, boundary, "testmode_yn", testMode ? "Y" : "N");
 
-        if (image != null) {
-            try {
-                byte[] bytes = Files.readAllBytes(image);
-                // 경로가 루트면 파일명이 없을 수 있다 — 그때는 이름을 지어 보낸다.
-                Path fileName = image.getFileName();
-                String name = (fileName == null) ? "image" : fileName.toString();
-                file(parts, boundary, "image", name, bytes);
-            } catch (IOException e) {
-                return "첨부 이미지를 읽지 못했습니다: " + e.getMessage();
-            }
+        if (imageContent != null && imageContent.length > 0) {
+            String name = (imageName == null || imageName.isBlank()) ? "image" : imageName;
+            file(parts, boundary, "image", name, imageContent);
         }
         parts.add(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
 

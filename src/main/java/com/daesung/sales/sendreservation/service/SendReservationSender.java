@@ -9,11 +9,8 @@ import com.daesung.sales.sendreservation.entity.SendReservationFile;
 import com.daesung.sales.sendreservation.entity.SendReservationTarget;
 import com.daesung.sales.sendreservation.entity.SendTargetStatus;
 import com.daesung.sales.sendreservation.repository.SendReservationRepository;
-import java.io.IOException;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -108,19 +105,18 @@ public class SendReservationSender {
     public void sendOne(Long id) {
         SendReservation r = repository.findWithTargets(id).orElseThrow();
 
-        List<MailAttachment> mails = new ArrayList<>();
-        Path smsImage = null;
-        try {
-            if (r.getChannel() == SendChannel.EMAIL) {
-                mails = readAttachments(r);
-            } else {
-                smsImage = firstImage(r);
+        // ‼️보관 기간이 지나 **내용이 비워진 첨부**가 붙어 있으면 보내지 않는다 —
+        //   첨부 빠진 메일이 나가는 것이 더 나쁘다. 담당자가 다시 올려 새로 걸어야 한다.
+        for (SendReservationFile f : r.getFiles()) {
+            if (f.getPurgedAt() != null || f.content().length == 0) {
+                r.fail("첨부 보관 기간이 지나 파일 내용이 없습니다. 첨부를 다시 올려 새로 예약해 주세요.");
+                return;
             }
-        } catch (IOException e) {
-            // 첨부를 못 읽으면 보내지 않는다 — 첨부 빠진 메일이 나가는 것이 더 나쁘다.
-            r.fail("첨부 파일을 읽지 못했습니다: " + e.getMessage());
-            return;
         }
+        List<MailAttachment> mails = (r.getChannel() == SendChannel.EMAIL)
+                ? readAttachments(r) : List.of();
+        SendReservationFile smsImage = (r.getChannel() == SendChannel.EMAIL)
+                ? null : firstImage(r);
 
         String subject = withPrefix(r.getTitle());
         int sent = 0;
@@ -153,7 +149,10 @@ public class SendReservationSender {
                     }
                 } else {
                     String err = aligoClient.send(r.getSender(), subject, r.getBody(),
-                            t.getRecipient(), smsImage, properties.smsTestMode());
+                            t.getRecipient(),
+                            smsImage == null ? null : smsImage.getFileName(),
+                            smsImage == null ? null : smsImage.content(),
+                            properties.smsTestMode());
                     if (err == null) {
                         t.sent();
                         sent++;
@@ -183,17 +182,17 @@ public class SendReservationSender {
         return p.isBlank() ? t : (p + " " + t).trim();
     }
 
-    private List<MailAttachment> readAttachments(SendReservation r) throws IOException {
+    private static List<MailAttachment> readAttachments(SendReservation r) {
         List<MailAttachment> out = new ArrayList<>();
         for (SendReservationFile f : r.getFiles()) {
-            out.add(new MailAttachment(f.getFileName(), Files.readAllBytes(Path.of(f.getStoredPath()))));
+            out.add(new MailAttachment(f.getFileName(), f.content()));
         }
         return out;
     }
 
     /** ‼️문자는 이미지 1개만 나간다(알리고 제약). 여럿이면 첫 번째만 쓴다. */
-    private Path firstImage(SendReservation r) {
-        return r.getFiles().isEmpty() ? null : Path.of(r.getFiles().get(0).getStoredPath());
+    private static SendReservationFile firstImage(SendReservation r) {
+        return r.getFiles().isEmpty() ? null : r.getFiles().get(0);
     }
 
     private static String resolveHost() {

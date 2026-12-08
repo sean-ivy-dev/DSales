@@ -7,6 +7,7 @@ import com.daesung.sales.sendreservation.dto.SendReservationCreateRequest;
 import com.daesung.sales.sendreservation.dto.SendReservationResponse;
 import com.daesung.sales.sendreservation.entity.SendChannel;
 import com.daesung.sales.sendreservation.entity.SendReservationStatus;
+import com.daesung.sales.sendreservation.service.SendReservationFileService;
 import com.daesung.sales.sendreservation.service.SendReservationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -16,6 +17,9 @@ import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -44,6 +48,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class SendReservationController {
 
     private final SendReservationService service;
+    private final SendReservationFileService fileService;
 
     @Operation(summary = "★예약 등록", description = """
             발송 화면의 [예약] 버튼.
@@ -109,6 +114,33 @@ public class SendReservationController {
 
         return ApiResponse.success(PageResponse.of(
                 service.search(channel, status, fromDate, toDate, keyword, page.toPageable())));
+    }
+
+    @Operation(summary = "★첨부 올리기", description = """
+            발송 화면의 첨부 칸. ‼️**기획안에 없던 칸**이라 화면 쪽에 새로 필요하다.
+
+            · **대기 중일 때만** 바꿀 수 있다
+            · ‼️**문자는 이미지 1개**만 나간다(알리고 제약) — 두 개째는 거부한다.
+              조용히 버리면 담당자는 둘 다 간 줄 안다
+            · 파일 하나의 크기 상한은 설정값(기본 20MB)
+
+            ★**내용은 DB 에 담는다.** 배포가 도커라 서버 폴더에 두면 재배포 때 사라지고,
+            예약발송은 미래 시각에 보내므로 **첨부 없는 메일이 나간다.**""")
+    @PostMapping(value = "/{id}/files", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<SendReservationResponse> addFile(
+            @Parameter(description = "예약 id") @PathVariable Long id,
+            @RequestPart("file") MultipartFile file) {
+        fileService.add(id, file);
+        return ApiResponse.success(service.detail(id));
+    }
+
+    @Operation(summary = "첨부 지우기", description = "대기 중일 때만 된다.")
+    @DeleteMapping("/{id}/files/{fileId}")
+    public ApiResponse<SendReservationResponse> removeFile(
+            @Parameter(description = "예약 id") @PathVariable Long id,
+            @Parameter(description = "첨부 id") @PathVariable Long fileId) {
+        fileService.remove(id, fileId);
+        return ApiResponse.success(service.detail(id));
     }
 
     @Operation(summary = "예약 상세 — 수신처별 결과까지", description = """

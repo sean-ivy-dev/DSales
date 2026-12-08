@@ -82,14 +82,20 @@ CREATE TABLE send_reservation_target (
 CREATE INDEX ix_send_rsv_target ON send_reservation_target (reservation_id, status);
 
 
+-- ‼️**첨부는 DB 에 담는다. 서버 폴더에 두면 안 된다.**
+--   배포가 도커라 **재배포 때 로컬 파일이 사라진다.** 예약발송은 미래 시각에 보내는 기능이라,
+--   12/22 배포 같은 재시작 한 번에 그 전에 올린 첨부가 날아가고 **첨부 없는 메일이 나간다.**
+--   (거래처 문서 보관함도 같은 이유로 DB LONGBLOB 을 쓴다 — 외부 스토리지 설정이 아직 없다)
+--   ★S3 가 생기면 이 칸을 경로로 바꾸고 서비스 한 곳만 고치면 된다.
 CREATE TABLE send_reservation_file (
     id              BIGINT       NOT NULL AUTO_INCREMENT,
     reservation_id  BIGINT       NOT NULL,
 
     file_name       VARCHAR(255) NOT NULL    COMMENT '원래 파일명(받는 사람이 보는 이름)',
-    stored_path     VARCHAR(500) NOT NULL    COMMENT '서버 보관 경로. 발송 뒤 일정 기간 지나면 정리한다',
+    content         LONGBLOB     NOT NULL    COMMENT '파일 내용. 보낸 뒤 일정 기간 지나면 비운다',
     size_bytes      BIGINT       NOT NULL DEFAULT 0,
     content_type    VARCHAR(120) NULL,
+    purged_at       DATETIME     NULL        COMMENT '내용을 비운 시각(보관 기간이 지나 정리됨)',
     created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),

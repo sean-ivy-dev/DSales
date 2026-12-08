@@ -66,6 +66,27 @@ class SendReservationIntegrationTest extends IntegrationTestSupport {
         return m;
     }
 
+    /** 파일 한 개를 multipart 로 올린다. */
+    private JsonNode upload(String path, String filename, byte[] content) {
+        org.springframework.util.MultiValueMap<String, Object> form =
+                new org.springframework.util.LinkedMultiValueMap<>();
+        form.add("file", new org.springframework.core.io.ByteArrayResource(content) {
+            @Override
+            public String getFilename() {
+                return filename;
+            }
+        });
+        org.springframework.http.HttpHeaders h = new org.springframework.http.HttpHeaders();
+        h.setContentType(org.springframework.http.MediaType.MULTIPART_FORM_DATA);
+        h.setBearerAuth(token());
+        try {
+            return om.readTree(rest.postForEntity("/api/v1" + path,
+                    new org.springframework.http.HttpEntity<>(form, h), String.class).getBody());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static Map<String, String> to(String recipient, String name) {
         Map<String, String> t = new HashMap<>();
         t.put("recipient", recipient);
@@ -176,6 +197,38 @@ class SendReservationIntegrationTest extends IntegrationTestSupport {
 
         assertThat(del("/send-reservations/" + id).path("error").path("message").asText())
                 .as("이미 거둔 것을 또 거두지 않는다").contains("취소할 수 없");
+    }
+
+    @Test
+    @DisplayName("★첨부는 **DB 에 담는다** — 도커라 서버 폴더에 두면 재배포 때 사라진다")
+    void 첨부_올리기() {
+        token();
+        long id = post("/send-reservations", mail(later(), List.of(to("a@x.co.kr", "가"))))
+                .path("data").path("id").asLong();
+
+        JsonNode res = upload("/send-reservations/" + id + "/files", "안내문.pdf", "내용".getBytes());
+        assertThat(res.path("success").asBoolean()).as("%s", res).isTrue();
+        assertThat(res.path("data").path("fileCount").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("‼️문자는 이미지 **1개**만 — 두 개째를 조용히 버리면 담당자는 둘 다 간 줄 안다")
+    void 문자_첨부는_하나만() {
+        token();
+        Map<String, Object> m = new HashMap<>();
+        m.put("channel", "SMS");
+        m.put("body", "문자 본문");
+        m.put("sender", "02-880-2301");
+        m.put("scheduledAt", later());
+        m.put("targets", List.of(to("010-1234-5678", "가")));
+        long id = post("/send-reservations", m).path("data").path("id").asLong();
+
+        assertThat(upload("/send-reservations/" + id + "/files", "a.jpg", "1".getBytes())
+                .path("success").asBoolean()).isTrue();
+
+        JsonNode second = upload("/send-reservations/" + id + "/files", "b.jpg", "2".getBytes());
+        assertThat(second.path("success").asBoolean()).isFalse();
+        assertThat(second.path("error").path("message").asText()).contains("이미지 1개");
     }
 
     @Test

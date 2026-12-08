@@ -19,8 +19,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param subjectPrefix 제목 앞에 붙일 말. 시험은 {@code [시험]}
  * @param smsTestMode   알리고 시험모드. ‼️켜면 <b>실제 문자가 나가지 않고 과금도 없다</b> —
  *                      허용 목록과 <b>이중으로</b> 막는다. 시험 서버에서 켠다
- * @param attachmentDir 첨부 보관 폴더(예약 건마다 하위 폴더)
- * @param attachmentKeepDays 보낸 뒤 며칠 두고 지울지
+ * @param attachmentMaxMb 첨부 하나의 크기 상한(MB)
+ * @param attachmentKeepDays ‼️보낸 뒤 며칠 지나면 <b>내용만 비울지</b>(줄은 남긴다)
  * @param batchSize     한 번에 집어 갈 예약 건 수
  * @param stuckMinutes  「발송중」인 채로 몇 분이 지나면 되돌릴지(서버가 죽은 경우)
  */
@@ -32,7 +32,7 @@ public record SendReservationProperties(
         List<String> allowedPhones,
         String subjectPrefix,
         boolean smsTestMode,
-        String attachmentDir,
+        Integer attachmentMaxMb,
         Integer attachmentKeepDays,
         Integer batchSize,
         Integer stuckMinutes
@@ -42,8 +42,7 @@ public record SendReservationProperties(
         allowedEmails = allowedEmails == null ? List.of() : allowedEmails;
         allowedPhones = allowedPhones == null ? List.of() : allowedPhones;
         subjectPrefix = subjectPrefix == null ? "" : subjectPrefix;
-        attachmentDir = (attachmentDir == null || attachmentDir.isBlank())
-                ? "/var/daesung/send-reservation" : attachmentDir;
+        attachmentMaxMb = attachmentMaxMb == null ? Integer.valueOf(20) : attachmentMaxMb;
         attachmentKeepDays = attachmentKeepDays == null ? Integer.valueOf(30) : attachmentKeepDays;
         batchSize = batchSize == null ? Integer.valueOf(20) : batchSize;
         stuckMinutes = stuckMinutes == null ? Integer.valueOf(30) : stuckMinutes;

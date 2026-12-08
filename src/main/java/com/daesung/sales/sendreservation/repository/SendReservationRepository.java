@@ -77,6 +77,16 @@ public interface SendReservationRepository extends JpaRepository<SendReservation
                                  @Param("keyword") String keyword,
                                  Pageable pageable);
 
+    /** 보관 기간이 지난 첨부를 비울 대상 — 다 보낸 지 오래된 건. */
+    @Query("""
+            select distinct r from SendReservation r
+              join r.files f
+             where r.finishedAt is not null
+               and r.finishedAt < :before
+               and f.purgedAt is null
+            """)
+    List<SendReservation> findFinishedBefore(@Param("before") LocalDateTime before);
+
     @Query("select r from SendReservation r left join fetch r.targets where r.id = :id")
     Optional<SendReservation> findWithTargets(@Param("id") Long id);
 }
