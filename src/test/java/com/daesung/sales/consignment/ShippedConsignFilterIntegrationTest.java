@@ -140,6 +140,52 @@ class ShippedConsignFilterIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("★빠지면 안 되는 쪽 — 「매출」만 고르면 위탁출고 줄이 그대로 나온다(위탁반품은 안 나옴)")
+    void 매출만_위탁출고_유지() {
+        List<String> r = rows("&salesCategories=SALE");
+        assertThat(r).as("%s", r).contains("CONSIGN_SHIP:10", "NORMAL_SHIP:5");
+        assertThat(r).as("위탁 반품은 반품이라 빠진다: %s", r).noneMatch(x -> x.startsWith("RETURN"));
+        assertThat(total("&salesCategories=SALE")).isEqualTo(r.size());
+        assertThat(partnerQty("&salesCategories=SALE")).as("출고 5 + 위탁 10").isEqualTo(15);
+    }
+
+    @Test
+    @DisplayName("엑셀 내려받기도 같은 경로 — 「반품」만이면 위탁출고 줄이 없다")
+    void 엑셀_같은경로() {
+        org.springframework.http.HttpHeaders h = new org.springframework.http.HttpHeaders();
+        h.setBearerAuth(token());
+        String q = "?fromDate=" + DAY + "&toDate=" + DAY + "&partnerId=" + partner + "&shippedOnly=true";
+        byte[] x = rest.exchange("/api/v1/sales/shipped/export" + q + "&salesCategories=RETURN",
+                org.springframework.http.HttpMethod.GET,
+                new org.springframework.http.HttpEntity<>(h), byte[].class).getBody();
+        byte[] all = rest.exchange("/api/v1/sales/shipped/export" + q,
+                org.springframework.http.HttpMethod.GET,
+                new org.springframework.http.HttpEntity<>(h), byte[].class).getBody();
+        assertThat(xlsxText(all)).as("조건 없으면 위탁출고 줄이 있다(확인 장치)").contains("|위탁출고|");
+        assertThat(x).isNotNull();
+        String text = xlsxText(x);
+        // ‼️위탁 **반품** 줄은 남는 게 맞다(등록번호 칸에 원 위탁출고번호 OUT- 가 보인다).
+        //   빠져야 하는 것은 출고유형 「위탁출고」 줄이다.
+        assertThat(text).as("반품만 엑셀에 위탁출고 줄이 없어야 한다").doesNotContain("|위탁출고|");
+        assertThat(text).as("위탁 반품 줄은 남는다").contains("CR-");
+    }
+
+    /** xlsx 의 공유 문자열을 이어 붙인다(셀 값 확인용). */
+    private static String xlsxText(byte[] xlsx) {
+        try (var wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(xlsx))) {
+            StringBuilder sb = new StringBuilder();
+            for (var row : wb.getSheetAt(0)) {
+                for (var cell : row) {
+                    sb.append(cell.toString()).append('|');
+                }
+            }
+            return sb.toString();
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
     @DisplayName("조건 없음 — 위탁출고·위탁반품이 함께 나오고 등록번호 칸에 OUT-, 거래순번이 채워진다")
     void 전체_등록번호_거래순번() {
         JsonNode c = data(get("/sales/shipped?fromDate=" + DAY + "&toDate=" + DAY
