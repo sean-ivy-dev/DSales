@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.daesung.sales.sendreservation.entity.SendReservationStatus;
 import com.daesung.sales.sendreservation.repository.SendReservationRepository;
+import com.daesung.sales.sendreservation.repository.SendReservationTargetRepository;
+import com.daesung.sales.sendreservation.service.SendReservationStep;
 import com.daesung.sales.support.IntegrationTestSupport;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDateTime;
@@ -38,7 +40,19 @@ class SendReservationIntegrationTest extends IntegrationTestSupport {
     private SendReservationRepository repository;
 
     @Autowired
+    private SendReservationTargetRepository targetRepository;
+
+    @Autowired
+    private SendReservationStep step;
+
+    @Autowired
     private org.springframework.transaction.PlatformTransactionManager txManager;
+
+    /** 엔티티를 직접 고치는 준비 작업은 트랜잭션 안에서 해야 한다. */
+    private void txRun(Runnable work) {
+        new org.springframework.transaction.support.TransactionTemplate(txManager)
+                .executeWithoutResult(status -> work.run());
+    }
 
     /**
      * ‼️{@code claim} 은 UPDATE 라 <b>트랜잭션 안에서만</b> 돈다.
@@ -259,6 +273,34 @@ class SendReservationIntegrationTest extends IntegrationTestSupport {
                 .isEqualTo(1);
         assertThat(repository.findById(id).orElseThrow().getStatus())
                 .isEqualTo(SendReservationStatus.SENDING);
+    }
+
+    @Test
+    @DisplayName("★★보내다 죽어도 **이미 보낸 줄은 다시 안 보낸다** — 되돌린 뒤 앞서 보낸 것이 또 나가면 안 된다")
+    void 되돌려도_보낸_줄은_건너뛴다() {
+        token();
+        long id = post("/send-reservations", mail(later(), List.of(
+                to("a@x.co.kr", "가"), to("b@x.co.kr", "나"), to("c@x.co.kr", "다"))))
+                .path("data").path("id").asLong();
+
+        // 셋 중 하나만 보낸 상태를 만든다(= 보내다 죽은 모양).
+        List<Long> targetIds = new ArrayList<>();
+        txRun(() -> targetRepository.findByReservationIdOrderByIdAsc(id)
+                .forEach(t -> targetIds.add(t.getId())));
+        txRun(() -> targetRepository.findById(targetIds.get(0)).orElseThrow().sent());
+
+        assertThat(claim(id, "server-죽은놈")).isEqualTo(1);
+        txRun(() -> repository.findById(id).orElseThrow().releaseClaim());
+
+        // 다시 집어서 준비하면 — 보낸 줄은 빠져 있어야 한다.
+        assertThat(claim(id, "server-다음놈")).isEqualTo(1);
+        SendReservationStep.Prepared p = step.prepare(id);
+
+        assertThat(p).isNotNull();
+        assertThat(p.targetIds())
+                .as("‼️여기에 이미 보낸 줄이 들어 있으면 그 사람에게 두 번 간다")
+                .doesNotContain(targetIds.get(0))
+                .containsExactlyInAnyOrder(targetIds.get(1), targetIds.get(2));
     }
 
     @Test
