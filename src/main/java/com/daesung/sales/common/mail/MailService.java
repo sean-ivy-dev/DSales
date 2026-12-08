@@ -53,6 +53,23 @@ public class MailService {
      * @param to2 받는 사람 2(선택 — 거래처 이메일2). 레거시도 둘까지만 받는다
      */
     public MailResult send(String to1, String to2, String subject, List<MailAttachment> attachments) {
+        return send(to1, to2, subject, null, attachments, true);
+    }
+
+    /**
+     * 본문을 직접 넣어 보내는 길 — <b>예약발송</b>이 쓴다.
+     *
+     * <p>★위 {@link #send(String, String, String, List)} 는 레거시를 그대로 옮긴 것이라
+     * 본문이 설정값 하나로 고정돼 있다(거래명세서 메일은 늘 같은 문구다).
+     * 예약발송은 담당자가 쓴 내용을 보내야 해서 본문을 받는 길을 따로 열었다.
+     * <b>SMTP 를 다루는 곳은 여기 한 곳</b>이어야 하므로 새 서비스를 만들지 않고 여기에 더했다.
+     *
+     * @param body    본문. {@code null} 이면 설정값({@code daesung.mail.body})을 쓴다
+     * @param ccSelf  발신 계정을 참조에 넣을지. ‼️예약발송은 <b>끈다</b> —
+     *                수천 통을 보내면 발신 메일함이 사본으로 가득 찬다
+     */
+    public MailResult send(String to1, String to2, String subject, String body,
+                           List<MailAttachment> attachments, boolean ccSelf) {
         String primary = blankToNull(to1);
         if (primary == null) {
             // ★"이메일이 없다"는 실패와 다르다. 거래처 마스터에 주소가 안 채워진 것이고,
@@ -79,12 +96,13 @@ public class MailService {
             if (secondary != null) {
                 helper.setCc(secondary);
             }
-            if (props.ccSender()) {
+            if (ccSelf && props.ccSender()) {
                 // 레거시와 같다 — 보낸 기록이 발신 계정 메일함에 남는다.
                 helper.addCc(props.from());
             }
             helper.setSubject(subject);
-            helper.setText(props.body() == null ? "" : props.body(), false);
+            String text = (body != null) ? body : (props.body() == null ? "" : props.body());
+            helper.setText(text, false);
 
             for (MailAttachment a : attachments) {
                 helper.addAttachment(a.filename(), new ByteArrayResource(a.content()));

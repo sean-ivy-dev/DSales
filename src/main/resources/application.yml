@@ -112,6 +112,28 @@ daesung:
     #   (쓰는 곳은 사본, 읽는 곳은 우리 매출 DB) 다음 사본 갱신 때 사라진다.
     #   2027 주문부터는 [매출 등록]으로 넣는다. 운영 DSRE 직접 연결 때 true 로 다시 연다.
     dsre-write-enabled: ${ORDER_DSRE_WRITE_ENABLED:false}
+  # 예약발송 — 이메일(SES) · 문자(알리고)를 미리 걸어 두고 서버가 때 맞춰 보낸다.
+  # ‼️**운영과 시험이 이 값들로만 갈린다**(같은 배포가 두 서버에 올라간다).
+  #   허용 목록이 비면 **전부 차단**이다 — 시험에 설정을 빠뜨려도 실제 학원·학교로 나가지 않는다.
+  #   운영에서만 unrestricted 를 명시적으로 켠다.
+  send-reservation:
+    # ‼️기본 꺼짐. 설정이 다 들어간 뒤에 켠다(빈 채로 켜면 조용히 실패하는데 보냈다고 믿는다).
+    enabled: ${SEND_RESERVATION_ENABLED:false}
+    # ★운영에서만 true. 시험은 false 로 두고 아래 허용 목록만 쓴다.
+    unrestricted: ${SEND_RESERVATION_UNRESTRICTED:false}
+    # 시험 서버 허용 수신처. '@도메인' 으로 적으면 그 도메인 전부 허용.
+    allowed-emails: ${SEND_RESERVATION_ALLOWED_EMAILS:}
+    allowed-phones: ${SEND_RESERVATION_ALLOWED_PHONES:}
+    # 시험 서버는 제목 앞에 [시험] 을 붙여 받는 사람이 바로 알게 한다.
+    subject-prefix: ${SEND_RESERVATION_SUBJECT_PREFIX:}
+    # ‼️알리고 시험모드. 켜면 실제 문자가 안 나가고 과금도 없다 — 허용 목록과 이중으로 막는다.
+    sms-test-mode: ${SEND_RESERVATION_SMS_TEST_MODE:false}
+    # 첨부 보관 폴더(예약 건마다 하위 폴더). 보낸 뒤 지우는 임시 보관이라 백업 대상이 아니다.
+    attachment-dir: ${SEND_RESERVATION_ATTACHMENT_DIR:}
+    attachment-keep-days: ${SEND_RESERVATION_ATTACHMENT_KEEP_DAYS:30}
+    batch-size: ${SEND_RESERVATION_BATCH_SIZE:20}
+    # 「발송중」인 채로 이 분을 넘기면 서버가 죽은 것으로 보고 되돌린다.
+    stuck-minutes: ${SEND_RESERVATION_STUCK_MINUTES:30}
   mail:
     # ‼️기본 off. 설정이 비어 있는 채로 켜 두면 화면에서 '전송'을 눌렀을 때
     #   조용히 실패하고 담당자는 보냈다고 믿는다. 값을 넣은 환경에서만 켠다.

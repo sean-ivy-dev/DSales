@@ -70,6 +70,11 @@ public abstract class IntegrationTestSupport {
         // 특약점 주문이 나갈 창고를 **못 박는다**. 안 박으면 다른 테스트가 만든 MAIN 창고가
         // 섞여 "창고가 여럿이라 정할 수 없다"로 거부된다(운영도 같은 이유로 설정이 필요하다).
         r.add("daesung.dealer-site.warehouse-code", () -> DEALER_WAREHOUSE_CODE);
+        // 예약발송 — 테스트에서는 켠다(운영 기본은 꺼짐).
+        // ‼️**허용 수신처를 비워 둔다** = 전부 차단. 시험 서버와 같은 상태를 테스트가 지킨다 —
+        //   실수로 바깥으로 나가는 길이 생기면 테스트가 먼저 깨진다.
+        r.add("daesung.send-reservation.enabled", () -> "true");
+        r.add("daesung.send-reservation.unrestricted", () -> "false");
     }
 
     @Autowired
