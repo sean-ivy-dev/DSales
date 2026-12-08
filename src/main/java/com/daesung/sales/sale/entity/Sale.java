@@ -467,6 +467,16 @@ public class Sale extends com.daesung.sales.common.entity.SoftDeletableEntity {
     }
 
     /** 거래순번(주문 단위). 등록 1회당 한 번 정해 그 묶음의 모든 줄에 같은 값을 준다. */
+    /**
+     * 위탁 줄(조회 전용, 저장 안 함)의 등록번호·거래순번(PM 2026-12-08).
+     * 등록번호 칸에 위탁출고번호(OUT-)를, 거래순번은 그 주문의 값을. 묶음 안 순번(entrySeq)은 비운다.
+     */
+    public void applyConsignViewKeys(String outNo, Integer tradeSeq) {
+        this.entryNo = outNo;
+        this.entrySeq = null;
+        this.tradeSeq = tradeSeq;
+    }
+
     public void applyTradeSeq(int tradeSeq) {
         this.tradeSeq = tradeSeq;
     }

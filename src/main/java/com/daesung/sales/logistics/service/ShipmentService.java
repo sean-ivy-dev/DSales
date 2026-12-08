@@ -353,6 +353,17 @@ public class ShipmentService {
      * <p>묶는 단위가 같으므로 <b>같은 날 같은 학교로 정상출고와 위탁출고가 함께 나가면
      * 한 발송 건이 된다</b> — 물류는 그것을 한 상자에 싣는다. 그게 맞다.
      */
+    /** 위탁출고 주문(발송 건)의 거래순번 — 출고/반품 조회의 위탁 줄에 보인다. 없으면 null. */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public Integer consignTradeSeq(java.time.LocalDate tradeDate, Long partnerId,
+                                   String schoolCode, String tradeClass) {
+        String sc = (schoolCode == null || schoolCode.isBlank()) ? null : schoolCode;
+        String tc = (tradeClass == null || tradeClass.isBlank()) ? null : tradeClass;
+        return shipmentRepository.findKey(tradeDate, partnerId, sc, tc, null)
+                .or(() -> shipmentRepository.findKey(tradeDate, partnerId, schoolCode, tradeClass, null))
+                .map(Shipment::getTradeSeq).orElse(null);
+    }
+
     @Transactional
     public Shipment ensureForConsignment(java.time.LocalDate tradeDate, Partner partner,
                                          String schoolCode, String schoolName, String tradeClass) {

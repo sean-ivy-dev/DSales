@@ -661,7 +661,7 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
 
     /** 출고/반품 조회의 <b>위탁 쪽</b> 건수. 목록과 같은 WHERE 를 쓴다. */
     @Query("select count(co) from ConsignmentOut co join co.product cp "
-            + CONSIGN_SHIPPED_WHERE)
+            + CONSIGN_SHIPPED_WHERE + " and :consignOk = true " + CONSIGN_VIEW_FILTER)
     long countShippedConsign(@Param("from") LocalDate from,
                       @Param("to") LocalDate to,
                       @Param("anyPartner") boolean anyPartner,
@@ -672,11 +672,20 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
                       @Param("productIds") Collection<Long> productIds,
                       @Param("anyDivision") boolean anyDivision,
                       @Param("divisions") Collection<String> divisions,
-                      @Param("keyword") String keyword);
+                      @Param("keyword") String keyword,
+                      @Param("consignOk") boolean consignOk,
+                      @Param("anyWarehouse") boolean anyWarehouse,
+                      @Param("warehouseIds") Collection<Long> warehouseIds,
+                      @Param("anyPair") boolean anyPair,
+                      @Param("pairs") Collection<String> pairs,
+                      @Param("anyChannel") boolean anyChannel,
+                      @Param("unclassified") boolean unclassified,
+                      @Param("channels") Collection<String> channels,
+                      @Param("tradeSeq") Integer tradeSeq);
 
     /** 출고/반품 조회의 <b>위탁 반품 줄</b> 건수. 목록과 같은 WHERE 를 쓴다. */
     @Query("select count(cr) from ConsignmentReturn cr join cr.consignmentOut co join co.product cp "
-            + CONSIGN_RETURN_WHERE)
+            + CONSIGN_RETURN_WHERE + " and :consignOk = true " + CONSIGN_VIEW_FILTER)
     long countShippedConsignReturn(@Param("from") LocalDate from,
                       @Param("to") LocalDate to,
                       @Param("anyPartner") boolean anyPartner,
@@ -687,14 +696,23 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
                       @Param("productIds") Collection<Long> productIds,
                       @Param("anyDivision") boolean anyDivision,
                       @Param("divisions") Collection<String> divisions,
-                      @Param("keyword") String keyword);
+                      @Param("keyword") String keyword,
+                      @Param("consignOk") boolean consignOk,
+                      @Param("anyWarehouse") boolean anyWarehouse,
+                      @Param("warehouseIds") Collection<Long> warehouseIds,
+                      @Param("anyPair") boolean anyPair,
+                      @Param("pairs") Collection<String> pairs,
+                      @Param("anyChannel") boolean anyChannel,
+                      @Param("unclassified") boolean unclassified,
+                      @Param("channels") Collection<String> channels,
+                      @Param("tradeSeq") Integer tradeSeq);
 
     /**
      * 출고/반품 조회에 보일 <b>위탁 미결</b>의 WHERE 절. 목록과 합계가 같은 문자열을 공유한다.
      *
-     * <p>거는 조건은 기간·거래처·학교·도서·세부구분·키워드다. 매출에만 있는 축
-     * (회계구분·출고유형·창고·판매채널·거래순번)은 위탁 미결에 그 값이 없어 걸지 않는다 —
-     * 억지로 맞추면 "위탁출고인데 출고유형으로 걸러 사라지는" 일이 생긴다.
+     * <p>거는 조건은 기간·거래처·학교·도서·세부구분·키워드다. 회계구분·출고유형·창고·
+     * 판매채널·거래순번은 {@link #CONSIGN_VIEW_FILTER} 가 따로 건다(2026-12-08 정정 —
+     * 예전엔 「값이 없어 안 건다」였는데 화면이 그 값을 보여 줘서 조건이 안 먹는 결함이었다).
      *
      * <p>‼️<b>제외 기준(재고관리 N 「그리고」 수불부노출 N)도 여기 함께 건다</b>
      * (발주처 확정 2026-11-24 §2). {@link #SHIPPED_PREDICATE} 에만 넣었다가
@@ -721,6 +739,41 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
                     or lower(coalesce(co.schoolName, '')) like :keyword)
                and (coalesce(cp.stockManaged, true) = true
                     or coalesce(cp.ledgerVisible, true) = true)
+            """;
+
+    /**
+     * 출고/반품 조회의 위탁 줄(출고 'C' · 반품 'R')에 <b>매출 줄과 같은 조건</b>을 건다(발주처 신고 2026-12-08).
+     *
+     * <p>‼️<b>예전엔 일부러 안 걸었다</b> — 「위탁 미결엔 회계구분·출고유형·창고 값이 없다」는 이유였다.
+     * 그런데 화면은 위탁 줄에 <b>「매출 · 위탁출고 · 위탁창고」를 찍어 보여 준다</b>. 보이는 값과
+     * 거르는 값이 달라 「반품만」으로 걸러도 「매출 · 위탁출고」 줄이 붙었다
+     * (운영 12/1~12/8 반품만 → 반품 36 + 마이맥북스 위탁 3, 반품 소계에 60).
+     * → <b>보이는 값으로 거른다.</b> 회계구분·출고유형은 자바에서 판정해 관문(gate) 파라미터로
+     * 넘기고({@code :consignOk} · {@code :consignOutOk} · {@code :consignRetOk}), 나머지는 여기서 건다.
+     * <ul>
+     *   <li>창고 — 위탁창고(자동이고 <b>도착 다리</b>의 창고). 화면의 창고 칸과 같은 값</li>
+     *   <li>거래처×학교 · 판매채널 — 매출 쪽({@link #SALES_SEARCH_WHERE})과 같은 규칙</li>
+     *   <li>거래순번 — 그 위탁출고가 만든 <b>주문(발송 건)</b>의 거래순번</li>
+     * </ul>
+     * 위탁 테이블은 작아서 상관 서브쿼리가 느려질 일이 없다(매출 33만 행 쪽은 IN 으로 간다).
+     */
+    String CONSIGN_VIEW_FILTER = """
+               and (:anyWarehouse = true or exists (select 1 from InventoryTxn cwt
+                      where cwt.sourceTxn.id = co.originTxn.id and cwt.warehouse.id in :warehouseIds))
+               and (:anyPair = true
+                    or concat(co.partner.id, ':', coalesce(co.schoolCode, '')) in :pairs
+                    or concat(co.partner.id, ':*') in :pairs)
+               and (:anyChannel = true
+                    or (:unclassified = true and (co.schoolCode is null or co.schoolCode = ''
+                         or co.schoolCode not in (select uc.schoolCode from School uc
+                              where uc.salesChannel is not null and uc.salesChannel <> '')))
+                    or co.schoolCode in (select sc.schoolCode from School sc
+                                          where sc.salesChannel in :channels))
+               and (:tradeSeq is null or exists (select 1 from Shipment csh
+                      where csh.tradeDate = co.tradeDate and csh.partner.id = co.partner.id
+                        and coalesce(csh.schoolCode, '') = coalesce(co.schoolCode, '')
+                        and coalesce(csh.tradeClass, '') = coalesce(cp.salesDivision, '')
+                        and csh.entryNo is null and csh.tradeSeq = :tradeSeq))
             """;
 
     /**
@@ -776,11 +829,11 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
             union all
             select 'C' as src, co.id as rid, co.tradeDate as rdate
               from ConsignmentOut co join co.product cp
-            """ + CONSIGN_SHIPPED_WHERE + """
+            """ + CONSIGN_SHIPPED_WHERE + " and :consignOutOk = true " + CONSIGN_VIEW_FILTER + """
             union all
             select 'R' as src, cr.id as rid, cr.processedDate as rdate
               from ConsignmentReturn cr join cr.consignmentOut co join co.product cp
-            """ + CONSIGN_RETURN_WHERE + """
+            """ + CONSIGN_RETURN_WHERE + " and :consignRetOk = true " + CONSIGN_VIEW_FILTER + """
             order by rdate desc, rid desc
             """)
     List<Object[]> searchShippedRows(@Param("from") LocalDate from,
@@ -809,6 +862,8 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
                       @Param("shippedOnly") boolean shippedOnly,
                       @Param("lectureDivisions") Collection<String> lectureDivisions,
                       @Param("includeCanceled") boolean includeCanceled,
+                      @Param("consignOutOk") boolean consignOutOk,
+                      @Param("consignRetOk") boolean consignRetOk,
                       Pageable pageable);
 
     /**
@@ -1887,6 +1942,7 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
      */
     @Query("select co.partner.id, co.partner.name, coalesce(sum(co.originalQty),0) "
             + "from ConsignmentOut co join co.product cp " + CONSIGN_SHIPPED_WHERE
+            + " and :consignOk = true " + CONSIGN_VIEW_FILTER
             + " group by co.partner.id, co.partner.name order by co.partner.name")
     List<Object[]> consignGroupTotalsByPartner(@Param("from") LocalDate from,
                       @Param("to") LocalDate to,
@@ -1898,7 +1954,16 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
                       @Param("productIds") Collection<Long> productIds,
                       @Param("anyDivision") boolean anyDivision,
                       @Param("divisions") Collection<String> divisions,
-                      @Param("keyword") String keyword);
+                      @Param("keyword") String keyword,
+                      @Param("consignOk") boolean consignOk,
+                      @Param("anyWarehouse") boolean anyWarehouse,
+                      @Param("warehouseIds") Collection<Long> warehouseIds,
+                      @Param("anyPair") boolean anyPair,
+                      @Param("pairs") Collection<String> pairs,
+                      @Param("anyChannel") boolean anyChannel,
+                      @Param("unclassified") boolean unclassified,
+                      @Param("channels") Collection<String> channels,
+                      @Param("tradeSeq") Integer tradeSeq);
 
     /**
      * 위 메서드의 <b>도서별</b> 판 — 7번 도서별 수량에서 위탁 미결 몫.
@@ -1908,6 +1973,7 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
      */
     @Query("select cp.id, cp.name, coalesce(sum(co.originalQty),0) "
             + "from ConsignmentOut co join co.product cp " + CONSIGN_SHIPPED_WHERE
+            + " and :consignOk = true " + CONSIGN_VIEW_FILTER
             + " group by cp.id, cp.name, cp.catCode, cp.code order by cp.catCode, cp.code")
     List<Object[]> consignGroupTotalsByProduct(@Param("from") LocalDate from,
                       @Param("to") LocalDate to,
@@ -1919,11 +1985,21 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
                       @Param("productIds") Collection<Long> productIds,
                       @Param("anyDivision") boolean anyDivision,
                       @Param("divisions") Collection<String> divisions,
-                      @Param("keyword") String keyword);
+                      @Param("keyword") String keyword,
+                      @Param("consignOk") boolean consignOk,
+                      @Param("anyWarehouse") boolean anyWarehouse,
+                      @Param("warehouseIds") Collection<Long> warehouseIds,
+                      @Param("anyPair") boolean anyPair,
+                      @Param("pairs") Collection<String> pairs,
+                      @Param("anyChannel") boolean anyChannel,
+                      @Param("unclassified") boolean unclassified,
+                      @Param("channels") Collection<String> channels,
+                      @Param("tradeSeq") Integer tradeSeq);
 
     /** 위 메서드의 <b>거래일자별</b> 판. 기준 날짜는 목록과 같은 {@code tradeDate}(출고일)다. */
     @Query("select co.tradeDate, co.tradeDate, coalesce(sum(co.originalQty),0) "
             + "from ConsignmentOut co join co.product cp " + CONSIGN_SHIPPED_WHERE
+            + " and :consignOk = true " + CONSIGN_VIEW_FILTER
             + " group by co.tradeDate order by co.tradeDate")
     List<Object[]> consignGroupTotalsByDate(@Param("from") LocalDate from,
                       @Param("to") LocalDate to,
@@ -1935,7 +2011,98 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
                       @Param("productIds") Collection<Long> productIds,
                       @Param("anyDivision") boolean anyDivision,
                       @Param("divisions") Collection<String> divisions,
-                      @Param("keyword") String keyword);
+                      @Param("keyword") String keyword,
+                      @Param("consignOk") boolean consignOk,
+                      @Param("anyWarehouse") boolean anyWarehouse,
+                      @Param("warehouseIds") Collection<Long> warehouseIds,
+                      @Param("anyPair") boolean anyPair,
+                      @Param("pairs") Collection<String> pairs,
+                      @Param("anyChannel") boolean anyChannel,
+                      @Param("unclassified") boolean unclassified,
+                      @Param("channels") Collection<String> channels,
+                      @Param("tradeSeq") Integer tradeSeq);
+
+    /**
+     * 출고/반품 조회 묶음 소계의 <b>위탁 반품</b> 몫(2026-12-08). 목록엔 위탁 반품 줄('R')이 나오는데
+     * 소계엔 없어 「반품만」 소계가 목록과 어긋났다. 수량은 <b>음수</b> — 소계의 반품 규칙과 같다.
+     * 반환 {@code Object[]}: [키, 이름, −반품수량]
+     */
+    @Query("select co.partner.id, co.partner.name, -coalesce(sum(cr.returnQty),0) "
+            + "from ConsignmentReturn cr join cr.consignmentOut co join co.product cp "
+            + CONSIGN_RETURN_WHERE + " and :consignOk = true " + CONSIGN_VIEW_FILTER
+            + " group by co.partner.id, co.partner.name order by co.partner.name")
+    List<Object[]> consignReturnGroupTotalsByPartner(@Param("from") LocalDate from,
+                      @Param("to") LocalDate to,
+                      @Param("anyPartner") boolean anyPartner,
+                      @Param("partnerIds") Collection<Long> partnerIds,
+                      @Param("anySchool") boolean anySchool,
+                      @Param("schoolCodes") Collection<String> schoolCodes,
+                      @Param("anyProduct") boolean anyProduct,
+                      @Param("productIds") Collection<Long> productIds,
+                      @Param("anyDivision") boolean anyDivision,
+                      @Param("divisions") Collection<String> divisions,
+                      @Param("keyword") String keyword,
+                      @Param("consignOk") boolean consignOk,
+                      @Param("anyWarehouse") boolean anyWarehouse,
+                      @Param("warehouseIds") Collection<Long> warehouseIds,
+                      @Param("anyPair") boolean anyPair,
+                      @Param("pairs") Collection<String> pairs,
+                      @Param("anyChannel") boolean anyChannel,
+                      @Param("unclassified") boolean unclassified,
+                      @Param("channels") Collection<String> channels,
+                      @Param("tradeSeq") Integer tradeSeq);
+
+    /** 위 메서드의 도서별 판. */
+    @Query("select cp.id, cp.name, -coalesce(sum(cr.returnQty),0) "
+            + "from ConsignmentReturn cr join cr.consignmentOut co join co.product cp "
+            + CONSIGN_RETURN_WHERE + " and :consignOk = true " + CONSIGN_VIEW_FILTER
+            + " group by cp.id, cp.name, cp.catCode, cp.code order by cp.catCode, cp.code")
+    List<Object[]> consignReturnGroupTotalsByProduct(@Param("from") LocalDate from,
+                      @Param("to") LocalDate to,
+                      @Param("anyPartner") boolean anyPartner,
+                      @Param("partnerIds") Collection<Long> partnerIds,
+                      @Param("anySchool") boolean anySchool,
+                      @Param("schoolCodes") Collection<String> schoolCodes,
+                      @Param("anyProduct") boolean anyProduct,
+                      @Param("productIds") Collection<Long> productIds,
+                      @Param("anyDivision") boolean anyDivision,
+                      @Param("divisions") Collection<String> divisions,
+                      @Param("keyword") String keyword,
+                      @Param("consignOk") boolean consignOk,
+                      @Param("anyWarehouse") boolean anyWarehouse,
+                      @Param("warehouseIds") Collection<Long> warehouseIds,
+                      @Param("anyPair") boolean anyPair,
+                      @Param("pairs") Collection<String> pairs,
+                      @Param("anyChannel") boolean anyChannel,
+                      @Param("unclassified") boolean unclassified,
+                      @Param("channels") Collection<String> channels,
+                      @Param("tradeSeq") Integer tradeSeq);
+
+    /** 위 메서드의 거래일자별 판 — 기준 날짜는 목록과 같은 <b>반품 처리일</b>. */
+    @Query("select cr.processedDate, cr.processedDate, -coalesce(sum(cr.returnQty),0) "
+            + "from ConsignmentReturn cr join cr.consignmentOut co join co.product cp "
+            + CONSIGN_RETURN_WHERE + " and :consignOk = true " + CONSIGN_VIEW_FILTER
+            + " group by cr.processedDate order by cr.processedDate")
+    List<Object[]> consignReturnGroupTotalsByDate(@Param("from") LocalDate from,
+                      @Param("to") LocalDate to,
+                      @Param("anyPartner") boolean anyPartner,
+                      @Param("partnerIds") Collection<Long> partnerIds,
+                      @Param("anySchool") boolean anySchool,
+                      @Param("schoolCodes") Collection<String> schoolCodes,
+                      @Param("anyProduct") boolean anyProduct,
+                      @Param("productIds") Collection<Long> productIds,
+                      @Param("anyDivision") boolean anyDivision,
+                      @Param("divisions") Collection<String> divisions,
+                      @Param("keyword") String keyword,
+                      @Param("consignOk") boolean consignOk,
+                      @Param("anyWarehouse") boolean anyWarehouse,
+                      @Param("warehouseIds") Collection<Long> warehouseIds,
+                      @Param("anyPair") boolean anyPair,
+                      @Param("pairs") Collection<String> pairs,
+                      @Param("anyChannel") boolean anyChannel,
+                      @Param("unclassified") boolean unclassified,
+                      @Param("channels") Collection<String> channels,
+                      @Param("tradeSeq") Integer tradeSeq);
 
     /**
      * 등록번호별 <b>접수경로</b>(프론트 I-2). 반환 {@code Object[]}: [entryNo, channel].
