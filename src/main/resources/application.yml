@@ -132,6 +132,12 @@ daesung:
     attachment-max-mb: ${SEND_RESERVATION_ATTACHMENT_MAX_MB:20}
     # 보낸 뒤 이 날짜가 지나면 **내용만 비운다**(줄은 남긴다 — 무엇을 보냈는지가 기록이다).
     attachment-keep-days: ${SEND_RESERVATION_ATTACHMENT_KEEP_DAYS:30}
+    # ‼️받는 쪽 초당 제한. 넘기면 거부당해 「실패」로 쌓인다(DSRE2 는 메일을 10으로 두고 있었다).
+    email-per-second: ${SEND_RESERVATION_EMAIL_PER_SECOND:10}
+    # ‼️알리고 제한은 업체 확인 중 — 확인 전까지 보수적으로 둔다.
+    sms-per-second: ${SEND_RESERVATION_SMS_PER_SECOND:5}
+    # 「너무 빠르다」고 거부당했을 때 다시 보낼 횟수.
+    send-max-retry: ${SEND_RESERVATION_SEND_MAX_RETRY:5}
     batch-size: ${SEND_RESERVATION_BATCH_SIZE:20}
     # 「발송중」인 채로 이 분을 넘기면 서버가 죽은 것으로 보고 되돌린다.
     stuck-minutes: ${SEND_RESERVATION_STUCK_MINUTES:30}

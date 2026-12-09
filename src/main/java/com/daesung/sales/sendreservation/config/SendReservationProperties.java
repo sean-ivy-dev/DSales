@@ -21,6 +21,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *                      허용 목록과 <b>이중으로</b> 막는다. 시험 서버에서 켠다
  * @param attachmentMaxMb 첨부 하나의 크기 상한(MB)
  * @param attachmentKeepDays ‼️보낸 뒤 며칠 지나면 <b>내용만 비울지</b>(줄은 남긴다)
+ * @param emailPerSecond ‼️메일을 <b>초당 몇 건</b>까지 보낼지. 넘기면 받는 쪽이 거부해
+ *                       「실패」로 쌓인다(DSRE2 는 10으로 두고 있었다). 0 이하면 제한 없음
+ * @param smsPerSecond   문자를 초당 몇 건까지. ‼️알리고 제한은 <b>업체 확인 중</b>이라
+ *                       보수적으로 잡아 둔다 — 모르는 채 빠르게 보내다 거부당하는 것보다 낫다
+ * @param sendMaxRetry   「너무 빠르다」고 거부당했을 때 다시 보낼 횟수
  * @param batchSize     한 번에 집어 갈 예약 건 수
  * @param stuckMinutes  「발송중」인 채로 몇 분이 지나면 되돌릴지(서버가 죽은 경우)
  */
@@ -34,6 +39,9 @@ public record SendReservationProperties(
         boolean smsTestMode,
         Integer attachmentMaxMb,
         Integer attachmentKeepDays,
+        Integer emailPerSecond,
+        Integer smsPerSecond,
+        Integer sendMaxRetry,
         Integer batchSize,
         Integer stuckMinutes
 ) {
@@ -44,6 +52,9 @@ public record SendReservationProperties(
         subjectPrefix = subjectPrefix == null ? "" : subjectPrefix;
         attachmentMaxMb = attachmentMaxMb == null ? Integer.valueOf(20) : attachmentMaxMb;
         attachmentKeepDays = attachmentKeepDays == null ? Integer.valueOf(30) : attachmentKeepDays;
+        emailPerSecond = emailPerSecond == null ? Integer.valueOf(10) : emailPerSecond;
+        smsPerSecond = smsPerSecond == null ? Integer.valueOf(5) : smsPerSecond;
+        sendMaxRetry = sendMaxRetry == null ? Integer.valueOf(5) : sendMaxRetry;
         batchSize = batchSize == null ? Integer.valueOf(20) : batchSize;
         stuckMinutes = stuckMinutes == null ? Integer.valueOf(30) : stuckMinutes;
     }

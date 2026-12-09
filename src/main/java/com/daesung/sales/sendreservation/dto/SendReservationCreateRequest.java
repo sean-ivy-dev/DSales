@@ -36,10 +36,23 @@ public record SendReservationCreateRequest(
         @Size(max = 100) String senderName,
 
         @Schema(description = """
-                보낼 시각. ‼️**지난 시각은 거부**한다 —
-                넣는 순간 바로 나가 버려 「예약」이 아니게 된다.""",
-                example = "2026-12-24T09:00:00", requiredMode = Schema.RequiredMode.REQUIRED)
-        @NotNull LocalDateTime scheduledAt,
+                보낼 시각.
+
+                ‼️**비우면 「바로 보내기」**다 — 서버가 곧바로 집어 보낸다(1분을 기다리지 않는다).
+                ‼️시각을 넣을 때 **지난 시각은 거부**한다 — 넣는 순간 바로 나가 「예약」이 아니게 된다.""",
+                example = "2026-12-24T09:00:00")
+        LocalDateTime scheduledAt,
+
+        @Schema(description = """
+                ‼️**중복 등록을 막는 열쇠**(선택이지만 화면은 반드시 보낼 것).
+
+                서버에 들어갔는데 응답이 끊기면 담당자는 보냈는지 모르고 다시 누른다 →
+                **같은 메일이 두 번 나간다.** 화면이 만든 열쇠를 함께 보내면
+                같은 열쇠로 또 와도 서버가 **이미 받은 건을 그대로 돌려준다**(두 번 등록되지 않는다).
+
+                한 번 보낼 때마다 새 값을 만든다. [수정]으로 다시 보낼 때도 새 값이다.""",
+                example = "9f1c2a7e-3b40-4a1d-9f0e-2c7b1a4d5e6f")
+        @Size(max = 64) String requestKey,
 
         @Schema(description = "수신처 목록", requiredMode = Schema.RequiredMode.REQUIRED)
         @NotEmpty @Valid List<Target> targets

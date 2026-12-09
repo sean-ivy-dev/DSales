@@ -35,6 +35,7 @@ public class SendReservationStep {
     private final SendReservationProperties properties;
     private final MailService mailService;
     private final AligoClient aligoClient;
+    private final SendRateLimiter rateLimiter;
 
     /**
      * ‼️집어 간 채로 멈춘 건을 되돌린다 — 서버가 죽거나 배포로 내려가면 생긴다.
@@ -108,26 +109,55 @@ public class SendReservationStep {
             return;
         }
         try {
-            if (p.email()) {
-                MailService.MailResult res = mailService.send(
-                        t.getRecipient(), null, p.subject(), p.body(), p.attachments(), false);
-                if (res.sent()) {
-                    t.sent();
-                } else {
-                    t.failed(res.message());
-                }
+            String err = sendWithRetry(t, p);
+            if (err == null) {
+                t.sent();
             } else {
-                String err = aligoClient.send(p.sender(), p.subject(), p.body(), t.getRecipient(),
-                        p.imageName(), p.imageContent(), properties.smsTestMode());
-                if (err == null) {
-                    t.sent();
-                } else {
-                    t.failed(err);
-                }
+                t.failed(err);
             }
         } catch (RuntimeException e) {
             t.failed(e.getMessage());
         }
+    }
+
+    /**
+     * 한 통 보낸다. <b>초당 제한을 지키고</b>, 「너무 빠르다」고 거부당하면 쉬었다 다시 보낸다.
+     *
+     * <p>‼️<b>다시 보내는 것은 속도 때문일 때만</b>이다. 주소가 틀린 것 같은 사유로 다시 보내면
+     * 같은 실패를 반복할 뿐이고, 그 사이 다른 수신처가 밀린다.
+     *
+     * @return 성공이면 {@code null}, 실패면 사유
+     */
+    private String sendWithRetry(SendReservationTarget t, Prepared p) {
+        SendRateLimiter.Kind kind = p.email()
+                ? SendRateLimiter.Kind.EMAIL : SendRateLimiter.Kind.SMS;
+
+        String last = null;
+        for (int attempt = 0; attempt <= properties.sendMaxRetry(); attempt++) {
+            if (attempt > 0) {
+                rateLimiter.backoff(attempt - 1);
+            }
+            rateLimiter.acquire(kind);
+
+            if (p.email()) {
+                MailService.MailResult res = mailService.send(
+                        t.getRecipient(), null, p.subject(), p.body(), p.attachments(), false);
+                if (res.sent()) {
+                    return null;
+                }
+                last = res.message();
+            } else {
+                last = aligoClient.send(p.sender(), p.subject(), p.body(), t.getRecipient(),
+                        p.imageName(), p.imageContent(), properties.smsTestMode());
+                if (last == null) {
+                    return null;
+                }
+            }
+            if (!SendRateLimiter.looksThrottled(last)) {
+                return last;    // 속도 문제가 아니면 더 해 봐야 같은 결과다.
+            }
+        }
+        return "보내는 쪽이 계속 「너무 빠르다」고 거부했습니다: " + last;
     }
 
     /** 다 돌았다. 수신처 줄을 세어 건의 결과를 적는다 — 세는 값과 줄이 어긋나지 않게 한다. */

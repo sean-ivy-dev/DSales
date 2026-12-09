@@ -276,6 +276,36 @@ class SendReservationIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("★바로 보내기 — 시각을 비우면 지금 보낸다")
+    void 바로보내기() {
+        token();
+        Map<String, Object> m = mail(later(), List.of(to("a@x.co.kr", "가")));
+        m.remove("scheduledAt");
+
+        JsonNode res = post("/send-reservations", m);
+        assertThat(res.path("success").asBoolean()).as("%s", res).isTrue();
+        assertThat(res.path("data").path("immediate").asBoolean())
+                .as("예약 목록에서 구분해 보여 줄 수 있어야 한다").isTrue();
+    }
+
+    @Test
+    @DisplayName("★★같은 열쇠로 또 보내면 **두 번 등록되지 않는다** — 응답이 끊겨 다시 눌러도 한 번만 나간다")
+    void 같은_요청열쇠는_한_번만() {
+        token();
+        Map<String, Object> m = mail(later(), List.of(to("a@x.co.kr", "가")));
+        m.put("requestKey", "key-" + System.nanoTime());
+
+        JsonNode first = post("/send-reservations", m);
+        JsonNode second = post("/send-reservations", m);
+
+        assertThat(first.path("success").asBoolean()).as("%s", first).isTrue();
+        assertThat(second.path("success").asBoolean()).as("%s", second).isTrue();
+        assertThat(second.path("data").path("id").asLong())
+                .as("‼️다른 id 가 나오면 같은 메일이 두 번 나간다")
+                .isEqualTo(first.path("data").path("id").asLong());
+    }
+
+    @Test
     @DisplayName("★★보내다 죽어도 **이미 보낸 줄은 다시 안 보낸다** — 되돌린 뒤 앞서 보낸 것이 또 나가면 안 된다")
     void 되돌려도_보낸_줄은_건너뛴다() {
         token();

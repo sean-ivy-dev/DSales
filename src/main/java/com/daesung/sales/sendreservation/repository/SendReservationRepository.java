@@ -87,6 +87,9 @@ public interface SendReservationRepository extends JpaRepository<SendReservation
             """)
     List<SendReservation> findFinishedBefore(@Param("before") LocalDateTime before);
 
+    /** ‼️같은 요청 열쇠로 이미 받은 건 — 두 번 등록하지 않으려고 본다. */
+    Optional<SendReservation> findByRequestKey(String requestKey);
+
     @Query("select r from SendReservation r left join fetch r.targets where r.id = :id")
     Optional<SendReservation> findWithTargets(@Param("id") Long id);
 }

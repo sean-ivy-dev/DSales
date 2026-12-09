@@ -59,6 +59,18 @@ public class SendReservation {
     @Column(name = "scheduled_at", nullable = false)
     private LocalDateTime scheduledAt;
 
+    /** 바로 보내기로 들어온 건 — 예약 목록에서 구분해 보여 준다. */
+    @Column(nullable = false)
+    private boolean immediate;
+
+    /**
+     * ‼️<b>중복 등록을 막는 열쇠.</b> 서버에 들어갔는데 응답이 끊기면 담당자는
+     * 보냈는지 모르고 다시 누른다 → <b>같은 메일이 두 번 나간다.</b>
+     * 화면이 만든 열쇠를 함께 받아 두면 같은 열쇠로 또 와도 이미 받은 건을 돌려준다.
+     */
+    @Column(name = "request_key", length = 64)
+    private String requestKey;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 12)
     private SendReservationStatus status;
@@ -121,22 +133,25 @@ public class SendReservation {
 
     private SendReservation(SendChannel channel, String title, String body,
                             String sender, String senderName, LocalDateTime scheduledAt,
-                            String actor) {
+                            boolean immediate, String requestKey, String actor) {
         this.channel = channel;
         this.title = title;
         this.body = body;
         this.sender = sender;
         this.senderName = senderName;
         this.scheduledAt = scheduledAt;
+        this.immediate = immediate;
+        this.requestKey = requestKey;
         this.status = SendReservationStatus.PENDING;
         this.createdBy = actor;
         this.createdAt = LocalDateTime.now();
     }
 
     public static SendReservation of(SendChannel channel, String title, String body,
-                                     String sender, String senderName,
-                                     LocalDateTime scheduledAt, String actor) {
-        return new SendReservation(channel, title, body, sender, senderName, scheduledAt, actor);
+                                     String sender, String senderName, LocalDateTime scheduledAt,
+                                     boolean immediate, String requestKey, String actor) {
+        return new SendReservation(channel, title, body, sender, senderName,
+                scheduledAt, immediate, requestKey, actor);
     }
 
     /** 수신처를 더한다. {@code totalCount} 는 항상 목록과 같게 둔다 — 두 값이 갈리면 화면이 거짓말을 한다. */

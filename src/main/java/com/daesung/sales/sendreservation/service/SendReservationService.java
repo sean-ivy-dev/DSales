@@ -39,6 +39,7 @@ public class SendReservationService {
     private final SendReservationRepository repository;
     private final SendReservationProperties properties;
     private final CurrentAuditor currentAuditor;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     /**
      * ‼️<b>트랜잭션 안에서 DTO 로 바꿔 돌려준다.</b> 엔티티를 그대로 내보내면
@@ -47,18 +48,41 @@ public class SendReservationService {
      */
     @Transactional
     public SendReservationResponse create(SendReservationCreateRequest req) {
-        validate(req.channel(), req.title(), req.body(), req.sender(), req.scheduledAt());
+        // ‼️같은 열쇠로 또 오면 **이미 받은 건을 그대로 돌려준다** — 두 번 등록하지 않는다.
+        //   응답이 끊겨 담당자가 다시 눌렀을 때 같은 메일이 두 번 나가는 것을 막는 자리다.
+        String key = trimToNull(req.requestKey());
+        if (key != null) {
+            SendReservation already = repository.findByRequestKey(key).orElse(null);
+            if (already != null) {
+                return SendReservationResponse.detail(already);
+            }
+        }
+        // ★시각을 안 주면 **바로 보내기**다. 「지금 시각 예약」으로 받아 같은 길로 처리한다.
+        boolean immediate = req.scheduledAt() == null;
+        LocalDateTime when = immediate ? LocalDateTime.now() : req.scheduledAt();
+
+        validate(req.channel(), req.title(), req.body(), req.sender(), immediate ? null : when);
 
         SendReservation r = SendReservation.of(req.channel(), trimToNull(req.title()), req.body(),
-                req.sender().trim(), trimToNull(req.senderName()), req.scheduledAt(),
-                currentAuditor.username());
+                req.sender().trim(), trimToNull(req.senderName()), when,
+                immediate, key, currentAuditor.username());
         buildTargets(req.channel(), req.targets()).forEach(r::addTarget);
 
         if (r.getTargets().isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_INPUT,
                     "보낼 수 있는 수신처가 하나도 없습니다. 주소·번호 형식을 확인하세요.");
         }
-        return SendReservationResponse.detail(repository.save(r));
+        SendReservation saved = repository.save(r);
+
+        // ‼️**커밋된 뒤에** 보내라고 알린다. 커밋 전에 알리면 발송기가 아직 없는 줄을 찾는다.
+        if (immediate) {
+            events.publishEvent(new ImmediateSendEvent(saved.getId()));
+        }
+        return SendReservationResponse.detail(saved);
+    }
+
+    /** 바로 보내기 — 커밋된 뒤 곧바로 집어 보내라는 신호. */
+    public record ImmediateSendEvent(Long reservationId) {
     }
 
     /**
@@ -79,7 +103,9 @@ public class SendReservationService {
         validate(req.channel(), req.title(), req.body(), req.sender(), req.scheduledAt());
 
         r.edit(trimToNull(req.title()), req.body(), req.sender().trim(),
-                trimToNull(req.senderName()), req.scheduledAt(), currentAuditor.username());
+                trimToNull(req.senderName()),
+                req.scheduledAt() == null ? LocalDateTime.now() : req.scheduledAt(),
+                currentAuditor.username());
         r.replaceTargets(buildTargets(req.channel(), req.targets()));
 
         if (r.getTargets().isEmpty()) {
@@ -150,7 +176,7 @@ public class SendReservationService {
             throw new BusinessException(ErrorCode.INVALID_INPUT,
                     "예약발송이 꺼져 있습니다. 서버 설정(daesung.send-reservation.enabled)을 확인하세요.");
         }
-        if (scheduledAt.isBefore(LocalDateTime.now())) {
+        if (scheduledAt != null && scheduledAt.isBefore(LocalDateTime.now())) {
             throw new BusinessException(ErrorCode.INVALID_INPUT,
                     "보낼 시각이 이미 지났습니다. 지금보다 뒤 시각으로 넣어 주세요.");
         }

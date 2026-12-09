@@ -16,6 +16,7 @@ public record SendReservationResponse(
         @Schema(description = "보내는 사람") String sender,
         @Schema(description = "보내는 사람 표시 이름") String senderName,
         @Schema(description = "보낼 시각") LocalDateTime scheduledAt,
+        @Schema(description = "바로 보내기로 들어온 건인지 — 목록에서 구분해 보여 준다") boolean immediate,
 
         @Schema(description = "상태", example = "PENDING") String status,
         @Schema(description = "상태 이름", example = "대기") String statusName,
@@ -53,6 +54,7 @@ public record SendReservationResponse(
                 r.getId(),
                 r.getChannel().name(), r.getChannel().label(),
                 r.getTitle(), r.getBody(), r.getSender(), r.getSenderName(), r.getScheduledAt(),
+                r.isImmediate(),
                 r.getStatus().name(), r.getStatus().label(),
                 r.getTotalCount(), r.getSentCount(), r.getFailCount(), r.getBlockedCount(),
                 r.getFailReason(),
