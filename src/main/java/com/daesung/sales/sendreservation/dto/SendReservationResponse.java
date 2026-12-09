@@ -31,6 +31,7 @@ public record SendReservationResponse(
         @Schema(description = "발송 끝") LocalDateTime finishedAt,
 
         @Schema(description = "‼️예약을 건 계정 — **서버가 검증한 신원**이다") String createdBy,
+        @Schema(description = "보낸 PC·윈도 사용자(화면이 적어 보낸 값 — 검증된 신원 아님)") String sentFrom,
         @Schema(description = "등록 시각") LocalDateTime createdAt,
         @Schema(description = "취소한 계정") String canceledBy,
         @Schema(description = "취소 시각") LocalDateTime canceledAt,
@@ -59,7 +60,8 @@ public record SendReservationResponse(
                 r.getTotalCount(), r.getSentCount(), r.getFailCount(), r.getBlockedCount(),
                 r.getFailReason(),
                 r.getStartedAt(), r.getFinishedAt(),
-                r.getCreatedBy(), r.getCreatedAt(), r.getCanceledBy(), r.getCanceledAt(),
+                r.getCreatedBy(), r.getSentFrom(), r.getCreatedAt(),
+                r.getCanceledBy(), r.getCanceledAt(),
                 r.getFiles().size(), targets);
     }
 }

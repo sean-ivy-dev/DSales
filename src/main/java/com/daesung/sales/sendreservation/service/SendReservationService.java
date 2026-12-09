@@ -65,7 +65,7 @@ public class SendReservationService {
 
         SendReservation r = SendReservation.of(req.channel(), trimToNull(req.title()), req.body(),
                 req.sender().trim(), trimToNull(req.senderName()), when,
-                immediate, key, currentAuditor.username());
+                immediate, key, trimToNull(req.sentFrom()), currentAuditor.username());
         buildTargets(req.channel(), req.targets()).forEach(r::addTarget);
 
         if (r.getTargets().isEmpty()) {

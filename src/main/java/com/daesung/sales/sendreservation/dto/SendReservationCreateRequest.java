@@ -54,6 +54,17 @@ public record SendReservationCreateRequest(
                 example = "9f1c2a7e-3b40-4a1d-9f0e-2c7b1a4d5e6f")
         @Size(max = 64) String requestKey,
 
+        @Schema(description = """
+                보낸 **PC 이름 또는 윈도 사용자 이름**.
+
+                ★연구소는 DSRE 아이디 하나를 여러 분이 같이 쓰므로 「누가」가 공용 아이디로만
+                남는다. 되짚을 실마리로 이 값을 함께 받는다.
+
+                ‼️**화면이 적어 보내는 값**이라 서버가 검증한 신원이 아니다 —
+                "누구인지"를 가리는 근거로 쓰지 말 것.""",
+                example = "DSRE-PC-03 / hongkd")
+        @Size(max = 100) String sentFrom,
+
         @Schema(description = "수신처 목록", requiredMode = Schema.RequiredMode.REQUIRED)
         @NotEmpty @Valid List<Target> targets
 ) {

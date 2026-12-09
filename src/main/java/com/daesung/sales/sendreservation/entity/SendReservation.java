@@ -71,6 +71,18 @@ public class SendReservation {
     @Column(name = "request_key", length = 64)
     private String requestKey;
 
+    /**
+     * 보낸 PC 이름·윈도 사용자.
+     *
+     * <p>★연구소는 <b>DSRE 아이디 하나를 여러 분이 같이</b> 쓴다. 발송 계정도 하나뿐이라
+     * 「누가」가 공용 아이디로만 남아서, 되짚을 실마리로 이 값을 함께 받는다.
+     *
+     * <p>‼️<b>화면이 적어 보내는 값</b>이라 서버가 검증한 신원이 아니다 —
+     * "누구인지"를 가리는 근거로 쓰지 말 것.
+     */
+    @Column(name = "sent_from", length = 100)
+    private String sentFrom;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 12)
     private SendReservationStatus status;
@@ -133,7 +145,7 @@ public class SendReservation {
 
     private SendReservation(SendChannel channel, String title, String body,
                             String sender, String senderName, LocalDateTime scheduledAt,
-                            boolean immediate, String requestKey, String actor) {
+                            boolean immediate, String requestKey, String sentFrom, String actor) {
         this.channel = channel;
         this.title = title;
         this.body = body;
@@ -142,6 +154,7 @@ public class SendReservation {
         this.scheduledAt = scheduledAt;
         this.immediate = immediate;
         this.requestKey = requestKey;
+        this.sentFrom = sentFrom;
         this.status = SendReservationStatus.PENDING;
         this.createdBy = actor;
         this.createdAt = LocalDateTime.now();
@@ -149,9 +162,10 @@ public class SendReservation {
 
     public static SendReservation of(SendChannel channel, String title, String body,
                                      String sender, String senderName, LocalDateTime scheduledAt,
-                                     boolean immediate, String requestKey, String actor) {
+                                     boolean immediate, String requestKey, String sentFrom,
+                                     String actor) {
         return new SendReservation(channel, title, body, sender, senderName,
-                scheduledAt, immediate, requestKey, actor);
+                scheduledAt, immediate, requestKey, sentFrom, actor);
     }
 
     /** 수신처를 더한다. {@code totalCount} 는 항상 목록과 같게 둔다 — 두 값이 갈리면 화면이 거짓말을 한다. */
