@@ -185,6 +185,7 @@ public class ProductService {
                     "세부구분은 비울 수 없습니다 — 비우면 그 상품 매출이 미분류로 떨어집니다.");
         }
         salesDivisionService.validateCode(req.salesDivision());
+        assertSetSwitchAllowed(product, req.set());
         Map<String, String> before = product.auditSnapshot();
         product.update(req.name(), req.contentType(), req.set(),
                 req.price(), req.taxFree(), grade,
@@ -197,6 +198,35 @@ public class ProductService {
         masterChangeLogService.recordDiff(MasterEntityType.PRODUCT, product.getId(), product.getCode(),
                 before, product.auditSnapshot());
         return ProductResponse.from(product, findDivision(product.getSalesDivision()));
+    }
+
+    /**
+     * ‼️<b>직접 붙인 자재가 있는 단품을 「세트」로 바꾸지 못하게 막는다</b>(PM 2026-12-08 · 12/1 0회차 사고).
+     *
+     * <p>출고 때 자재를 빼는 규칙은 <b>단품이면 직접 연결 자재를 빼고, 세트면 빼지 않는다</b>(세트는 조립 때
+     * 이미 뺐다고 본다 — {@code InventoryService.applyRoundMaterials}). 그래서 자재를 직접 붙인 단품을
+     * 세트로 바꾸면 그 뒤 출고가 <b>소리 없이 자재를 안 뺀다</b>.
+     * 운영 D.CODE 0회차 두 권이 11/28 22:20 세트로 바뀐 채 12/1 교사용 40부가 나갔고 자재가 그대로였다
+     * (변경 이력 master_change_log 로 확인).
+     *
+     * <p>★<b>「구성 상품이 없으면 세트 불가」로 넓게 막지 않는다.</b> 운영 세트 28개 중 24개가
+     * 구성 상품 없이 먼저 등록돼 있다(2027 SET — 회차는 나중에 붙인다). 넓게 막으면 그 24개는
+     * 값 하나 고치려 해도 저장이 거부된다. 사고가 난 모양 — <b>구성 상품 0 + 직접 연결 자재 있음</b> — 만 막는다.
+     */
+    private void assertSetSwitchAllowed(Product product, Boolean set) {
+        if (!Boolean.TRUE.equals(set) || product.isSet()) {
+            return;   // 세트로 「바꾸는」 저장만 본다(이미 세트인 것은 그대로 둔다)
+        }
+        boolean hasComponents = !bomItemRepository.findByParentId(product.getId()).isEmpty();
+        long direct = materialBomRepository.findBySet(product.getId()).stream()
+                .filter(b -> b.getRoundProduct() == null).count();
+        if (!hasComponents && direct > 0) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT,
+                    "구성 상품이 없는 도서는 세트로 저장할 수 없습니다 — 이 도서에 직접 붙인 자재가 "
+                            + direct + "건 있어, 세트로 두면 출고 때 자재가 빠지지 않습니다. "
+                            + "(" + product.getCode() + " " + product.getName() + ") "
+                            + "회차 구성을 먼저 넣거나 단품으로 두세요.");
+        }
     }
 
     @Transactional

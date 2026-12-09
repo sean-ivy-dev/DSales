@@ -790,8 +790,9 @@ public class InventoryService {
                     num(r[0]), (String) r[1], (String) r[2], num(r[3]), (String) r[4],
                     num(r[5]), num(r[6]), num(r[7]), num(r[8]), num(r[9]),
                     sale, num(r[11]), num(r[12]), salesReturn, num(r[14]),
-                    netSaleQty, closing, cached, closing == cached));
+                    netSaleQty, closing, cached, closing == cached, null));
         }
+        result = withMaterialRemaining(result, to);
 
         String kw = (keyword == null || keyword.isBlank())
                 ? null : keyword.trim().toLowerCase(java.util.Locale.ROOT);
@@ -1106,6 +1107,51 @@ public class InventoryService {
     }
 
     /**
+     * 회차 단독 도서(자재를 직접 붙인 단품)의 수불부 줄에 <b>자재 잔여</b>를 채운다(PM 2026-12-08 11번).
+     * 규칙은 {@code MaterialBomService.setStock} 과 같다 — <b>시험지(EXAM_PAPER)만</b>, 1부당 소요로 나눔,
+     * 여럿이면 가장 적은 것(병목). 세트는 채우지 않는다(세트 재고는 조립 재고다).
+     */
+    private List<StockLedgerRow> withMaterialRemaining(List<StockLedgerRow> rows, LocalDate to) {
+        if (rows.isEmpty()) {
+            return rows;
+        }
+        java.util.Set<Long> ids = new java.util.HashSet<>();
+        rows.forEach(r -> ids.add(r.productId()));
+        List<com.daesung.sales.material.entity.MaterialBom> direct =
+                materialBomRepository.findDirectBySetIds(ids).stream()
+                        .filter(b -> b.getMaterial().getMaterialType()
+                                == com.daesung.sales.product.entity.MaterialType.EXAM_PAPER)
+                        .filter(b -> !b.getSetProduct().isSet())
+                        .filter(b -> b.getQtyPerSet() > 0)
+                        .toList();
+        if (direct.isEmpty()) {
+            return rows;
+        }
+        java.util.Map<String, Long> bal = new java.util.HashMap<>();   // 자재id:창고id → 잔액
+        for (Object[] r : inventoryTxnRepository.materialBalances(
+                direct.stream().map(b -> b.getMaterial().getId()).distinct().toList(), to)) {
+            bal.put(r[0] + ":" + r[1], num(r[2]));
+        }
+        java.util.Map<Long, List<com.daesung.sales.material.entity.MaterialBom>> byProduct = new java.util.HashMap<>();
+        direct.forEach(b -> byProduct.computeIfAbsent(b.getSetProduct().getId(), k -> new ArrayList<>()).add(b));
+        List<StockLedgerRow> out = new ArrayList<>(rows.size());
+        for (StockLedgerRow r : rows) {
+            var links = byProduct.get(r.productId());
+            if (links == null) {
+                out.add(r);
+                continue;
+            }
+            long min = Long.MAX_VALUE;
+            for (var b : links) {
+                long q = bal.getOrDefault(b.getMaterial().getId() + ":" + r.warehouseId(), 0L);
+                min = Math.min(min, Math.floorDiv(q, (long) b.getQtyPerSet()));
+            }
+            out.add(r.withMaterialRemaining(min));
+        }
+        return out;
+    }
+
+    /**
      * 세트의 <b>회차별</b> 수불 현황(요약 → 회차 → 자재 중 가운데 단계).
      *
      * <p>★<b>여기서 다시 계산하지 않는다.</b> 회차 상품으로 좁혀 {@link #stockLedger}를 부른다 —
@@ -1122,15 +1168,69 @@ public class InventoryService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND,
                         "상품이 없습니다. id=" + setProductId));
 
+        LocalDate from = (fromDate != null) ? fromDate : LocalDate.now().withDayOfYear(1);
+        LocalDate to = (toDate != null) ? toDate : LocalDate.now();
+        // ★과목(구성 상품)별 시험지 자재 — set-stock 과 같은 규칙(시험지만, 회차 전용 매칭)
+        java.util.Map<Long, List<com.daesung.sales.material.entity.MaterialBom>> examByRound = new java.util.HashMap<>();
+        for (var mb : materialBomRepository.findBySet(setProductId)) {
+            if (mb.getRoundProduct() != null && mb.getMaterial().getMaterialType()
+                    == com.daesung.sales.product.entity.MaterialType.EXAM_PAPER) {
+                examByRound.computeIfAbsent(mb.getRoundProduct().getId(), k -> new ArrayList<>()).add(mb);
+            }
+        }
+        List<Long> matIds = examByRound.values().stream().flatMap(List::stream)
+                .map(mb -> mb.getMaterial().getId()).distinct().toList();
+        java.util.Map<Long, long[]> mat = new java.util.HashMap<>();   // 자재 → [기초, 입고, 조립, 그밖]
+        if (!matIds.isEmpty()) {
+            for (Object[] r : inventoryTxnRepository.materialBalances(matIds, from.minusDays(1))) {
+                mat.computeIfAbsent((Long) r[0], k -> new long[4])[0] += num(r[2]);
+            }
+            for (Object[] r : inventoryTxnRepository.materialPeriodByType(matIds, from, to)) {
+                long[] v = mat.computeIfAbsent((Long) r[0], k -> new long[4]);
+                TxnType tt = (TxnType) r[1];
+                if (tt == TxnType.INBOUND) {
+                    v[1] += num(r[2]);
+                } else if (tt == TxnType.BOM_ASSEMBLE || tt == TxnType.BOM_DISASSEMBLE) {
+                    v[2] += num(r[2]);
+                } else {
+                    v[3] += num(r[2]);
+                }
+            }
+        }
+
         List<com.daesung.sales.inventory.dto.SetRoundLedgerResponse.Round> rounds = new ArrayList<>();
         for (BomItem item : bomItemRepository.findByParentId(setProductId)) {
+            Product child = item.getChild();
             List<StockLedgerRow> ledger = stockLedger(fromDate, toDate,
-                    item.getChild().getId(), null, warehouseType, null);
+                    child.getId(), null, warehouseType, null);
+            // 병목 시험지 — 잔여가 가장 적은 것
+            com.daesung.sales.material.entity.MaterialBom pick = null;
+            long[] pv = null;
+            for (var mb : examByRound.getOrDefault(child.getId(), List.of())) {
+                long[] v = mat.getOrDefault(mb.getMaterial().getId(), new long[4]);
+                long closing = v[0] + v[1] + v[2] + v[3];
+                if (pv == null || closing < pv[0] + pv[1] + pv[2] + pv[3]) {
+                    pick = mb;
+                    pv = v;
+                }
+            }
+            Long closing = (pv == null) ? null : pv[0] + pv[1] + pv[2] + pv[3];
+            Long standalone = (pick == null || pick.getQtyPerSet() <= 0) ? null
+                    : Math.floorDiv(closing, (long) pick.getQtyPerSet());
             rounds.add(new com.daesung.sales.inventory.dto.SetRoundLedgerResponse.Round(
-                    item.getRound(), item.getRatio(), ledger));
+                    item.getRound(), item.getRatio(), ledger,
+                    child.getId(), child.getCode(), child.getName(),
+                    pick == null ? null : pick.getMaterial().getCode(),
+                    pick == null ? null : pick.getMaterial().getName(),
+                    pv == null ? null : pv[0], pv == null ? null : pv[1],
+                    pv == null ? null : pv[2], pv == null ? null : pv[3],
+                    closing, standalone));
         }
-        rounds.sort(java.util.Comparator.comparingInt(
-                com.daesung.sales.inventory.dto.SetRoundLedgerResponse.Round::round));
+        // ★회차 번호가 같으면(운영 0회차 5과목처럼 전부 0) 상품코드 순 — 「미지정」 한 줄로 뭉치지 않게
+        rounds.sort(java.util.Comparator
+                .comparingInt(com.daesung.sales.inventory.dto.SetRoundLedgerResponse.Round::round)
+                .thenComparing(com.daesung.sales.inventory.dto.SetRoundLedgerResponse.Round::roundProductCode,
+                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())));
 
         return new com.daesung.sales.inventory.dto.SetRoundLedgerResponse(
                 set.getId(), set.getCode(), set.getName(), rounds);

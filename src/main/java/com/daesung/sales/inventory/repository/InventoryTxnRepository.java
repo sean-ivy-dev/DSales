@@ -548,4 +548,25 @@ public interface InventoryTxnRepository extends JpaRepository<InventoryTxn, Long
               AND txn_type = 'INBOUND' AND inbound_type = 'PURCHASE'
             """, nativeQuery = true)
     List<Long> purchaserPartnerIds();
+
+    /** 자재 잔액 — {@code to} 까지(그날 포함) 이벤트 합. 반환 [자재id, 창고id, 합]. */
+    @Query("""
+            select t.material.id, t.warehouse.id, coalesce(sum(t.qty), 0)
+              from InventoryTxn t
+             where t.material.id in :materialIds and t.deletedAt is null and t.tradeDate <= :to
+             group by t.material.id, t.warehouse.id
+            """)
+    List<Object[]> materialBalances(@Param("materialIds") java.util.Collection<Long> materialIds,
+                                    @Param("to") LocalDate to);
+
+    /** 자재 기간 유형별 합 — 반환 [자재id, 유형, 합]. 창고 구분 없이 전체. */
+    @Query("""
+            select t.material.id, t.txnType, coalesce(sum(t.qty), 0)
+              from InventoryTxn t
+             where t.material.id in :materialIds and t.deletedAt is null
+               and t.tradeDate between :from and :to
+             group by t.material.id, t.txnType
+            """)
+    List<Object[]> materialPeriodByType(@Param("materialIds") java.util.Collection<Long> materialIds,
+                                        @Param("from") LocalDate from, @Param("to") LocalDate to);
 }

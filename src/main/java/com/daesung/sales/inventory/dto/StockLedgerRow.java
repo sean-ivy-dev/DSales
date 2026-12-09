@@ -31,6 +31,20 @@ public record StockLedgerRow(
         long netSaleQty,
         @Schema(description = "현재재고(마감)") long closing,
         @Schema(description = "캐시 잔량(inventory.qty)") long cachedBalance,
-        @Schema(description = "이벤트합계=캐시 일치 여부") boolean reconciled
+        @Schema(description = "이벤트합계=캐시 일치 여부") boolean reconciled,
+        @Schema(description = """
+                ★자재 잔여(부) — **자재를 직접 붙인 단품(회차 단독 도서)** 만 값이 있다(PM 2026-12-08 11번).
+                그 도서는 쌓아 두는 물건이 아니라 자재에서 나오는 것이라, 도서 줄 재고(출고만 쌓여 음수)보다
+                **시험지 자재 잔여 ÷ 1부당 소요**가 실제로 낼 수 있는 부수다. 시험지가 여럿이면 가장 적은 것.
+                같은 창고 기준. 그 밖의 도서는 null.""")
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
+        Long materialRemaining
 ) {
+
+    /** 자재 잔여를 채운 사본. */
+    public StockLedgerRow withMaterialRemaining(Long v) {
+        return new StockLedgerRow(productId, productCode, productName, warehouseId, warehouseName, opening,
+                inbound, transfer, bom, dispose, sale, free, teacher, salesReturn, adjust, netSaleQty,
+                closing, cachedBalance, reconciled, v);
+    }
 }

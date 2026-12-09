@@ -69,4 +69,12 @@ public interface MaterialBomRepository extends JpaRepository<MaterialBom, Long> 
 
     /** 자재가 어딘가에 매칭돼 있는지(삭제 차단용). */
     long countByMaterialId(Long materialId);
+
+    /** 여러 상품에 <b>직접</b> 붙인(회차 미지정) 자재 매칭을 한 번에 — 수불부 「자재 잔여」 칸용. */
+    @Query("""
+            select b from MaterialBom b
+              join fetch b.material
+             where b.setProduct.id in :productIds and b.roundProduct is null
+            """)
+    List<MaterialBom> findDirectBySetIds(@Param("productIds") java.util.Collection<Long> productIds);
 }
