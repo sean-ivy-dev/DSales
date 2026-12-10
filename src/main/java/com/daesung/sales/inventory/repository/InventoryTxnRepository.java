@@ -8,6 +8,16 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface InventoryTxnRepository extends JpaRepository<InventoryTxn, Long> {
+
+    /**
+     * 그 상품에 <b>조립·해체 이력</b>이 있는가 — [구성 비우기] 재고 가드가 본다(PM 확정 12/7 회신08).
+     * 조립으로 생긴 재고만 「되돌릴 길」이 필요하다. 교사용 출고로 생긴 음수(-20)는 해당하지 않는다.
+     */
+    @Query("select count(t) > 0 from InventoryTxn t where t.product.id = :productId "
+            + "and t.txnType in (com.daesung.sales.inventory.entity.TxnType.BOM_ASSEMBLE, "
+            + "com.daesung.sales.inventory.entity.TxnType.BOM_DISASSEMBLE)")
+    boolean hasAssemblyHistory(@Param("productId") Long productId);
+
     List<InventoryTxn> findByProductIdAndWarehouseId(Long productId, Long warehouseId);
 
     /**

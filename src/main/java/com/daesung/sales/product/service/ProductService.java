@@ -42,6 +42,7 @@ public class ProductService {
     private final CurrentAuditor currentAuditor;
     private final com.daesung.sales.material.repository.MaterialBomRepository materialBomRepository;
     private final com.daesung.sales.inventory.repository.InventoryRepository inventoryRepository;
+    private final com.daesung.sales.inventory.repository.InventoryTxnRepository inventoryTxnRepository;
     private final SalesDivisionRepository salesDivisionRepository;
     private final SalesDivisionService salesDivisionService;
 
@@ -368,8 +369,12 @@ public class ProductService {
         //
         //   ‼️막을 때 **남은 수량을 문구에 담는다**(PM 요청) — 「왜 안 되는지」를 화면에서
         //     바로 알 수 있어야 담당자가 다음 행동(해체 / 소진)을 고른다.
+        //
+        //   ‼️**조립·해체 이력이 없으면 막지 않는다**(PM 확정 12/7 회신08 — 12/11 이후 묶음).
+        //     12/7 D.CODE 0회차: 세트 재고 -20 은 **교사용 출고 음수**였지 조립 재고가 아니었는데
+        //     이 가드에 막혀 구성을 못 풀었다. 「되돌릴 길」이 필요한 건 조립으로 생긴 재고뿐이다.
         int remain = inventoryRepository.sumQtyByProductId(parentId);
-        if (remain != 0) {
+        if (remain != 0 && inventoryTxnRepository.hasAssemblyHistory(parentId)) {
             throw new BusinessException(ErrorCode.BOM_STOCK_REMAINS,
                     "세트 재고 " + remain + "부가 남아 있어 구성을 풀 수 없습니다. "
                             + "(" + target.getCode() + " " + target.getName() + ") "
@@ -381,15 +386,19 @@ public class ProductService {
         //   어느 상품에도 매달리지 않은 연결이 된다. 그 상태로는 자재 수불부·작업비가
         //   무엇을 보고 세는지 알 수 없다.
         //
-        //   ★**공통 자재까지 함께 본다** — 발주처가 "공통 자재 포함"을 콕 집었다.
+        //   (처음엔 발주처 2026-12-01 3-(2) "공통 자재 포함"으로 공통도 막았다 — 아래에서 바뀜)
         //   ★재고 가드와 **따로** 둔다 — 사유가 다르면 문구도 달라야 한다.
+        //
+        //   ‼️**회차 전용 자재만 막는다 · 공통 자재는 막지 않는다**(PM 확정 12/7 회신08).
+        //     공통 자재(회차 지정 없음)는 구성을 풀면 **단품 직접 연결**이 된다 — 단품 출고 때
+        //     그 자재가 빠지는 원래 규칙 그대로다(12/7 D.CODE 0회차가 원래 그 상태였다).
+        //     회차 전용 자재는 회차 상품(구성 줄)이 사라지면 매달릴 곳이 없어 그대로 막는다.
         java.util.List<com.daesung.sales.material.entity.MaterialBom> materialLinks =
-                materialBomRepository.findBySet(parentId);
+                materialBomRepository.findBySet(parentId).stream()
+                        .filter(b -> b.getRoundProduct() != null).toList();
         if (!materialLinks.isEmpty()) {
-            long common = materialLinks.stream().filter(b -> b.getRoundProduct() == null).count();
             throw new BusinessException(ErrorCode.BOM_MATERIAL_LINKED,
-                    "자재 " + materialLinks.size() + "건이 연결돼 있어 구성을 풀 수 없습니다"
-                            + (common > 0 ? "(그중 공통 자재 " + common + "건)" : "") + ". "
+                    "회차 자재 " + materialLinks.size() + "건이 연결돼 있어 구성을 풀 수 없습니다. "
                             + "(" + target.getCode() + " " + target.getName() + ") "
                             + "[도서관리 > 자재 연결]에서 자재를 먼저 푼 뒤 다시 시도하세요.");
         }

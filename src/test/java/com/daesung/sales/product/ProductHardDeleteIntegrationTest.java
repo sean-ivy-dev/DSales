@@ -339,91 +339,99 @@ class ProductHardDeleteIntegrationTest extends IntegrationTestSupport {
     }
 
     /**
-     * ★★<b>재고가 남은 세트는 구성을 풀 수 없다</b>(발주처 확정 2026-11-28).
+     * ★★<b>조립으로 생긴 재고가 남은 세트는 구성을 풀 수 없다</b>(발주처 2026-11-28 · PM 12/7 회신08로 좁힘).
      *
-     * <p>구성이 없으면 조립·해체가 아예 돌지 않는다({@code InventoryService}: "BOM 구성이 없습니다").
-     * 그러니 조립해 둔 세트의 구성을 지우면 <b>그 재고를 되돌릴 길이 사라진다.</b>
-     *
-     * <p>‼️「조립으로 생긴 재고」만 가려내지 않는다 — 재고는 들어온 경로를 구분해 쌓이지 않아
-     * 입고분과 조립분이 한 칸에 섞인다. <b>그 세트의 재고가 남아 있으면</b> 막는다.
-     *
-     * <p>‼️<b>막는 문구에 남은 수량이 들어가야 한다</b>(PM 요청) — 왜 안 되는지를 화면에서
-     * 바로 알아야 담당자가 해체할지 소진할지 고른다.
+     * <p>구성이 없으면 해체가 돌지 않는다 — 조립해 둔 재고를 되돌릴 길이 사라진다.
+     * ‼️문구에 남은 수량이 들어가야 한다(PM 요청).
      */
     @Test
-    @DisplayName("★★재고 남은 세트는 구성 비우기 거부 — 문구에 남은 수량이 들어간다")
-    void 재고_남으면_구성못푼다() {
+    @DisplayName("★★조립 이력 + 재고 남은 세트는 구성 비우기 거부 — 문구에 남은 수량")
+    void 조립재고_남으면_구성못푼다() {
         Long parent = book("HDS" + SFX);
         Long child = book("HDT" + SFX);
-
         assertThat(put("/masters/products/" + parent + "/bom", Map.of(
                 "components", List.of(Map.of("childProductId", child, "ratio", 1))))
                 .path("success").asBoolean()).isTrue();
-
-        // 세트에 재고를 만든다(입고). 경로가 무엇이든 재고가 있으면 막혀야 한다.
         assertThat(post("/stock/inbound", Map.of(
                 "processedDate", "2045-03-05", "supplierClientId", supplier,
                 "destinationWarehouseId", warehouse,
-                "items", List.of(Map.of("productId", parent, "qty", 120, "unitCost", 1000))))
+                "items", List.of(Map.of("productId", child, "qty", 120, "unitCost", 1000))))
+                .path("success").asBoolean()).isTrue();
+        assertThat(post("/stock/bom", Map.of("processedDate", "2045-03-06", "warehouseId", warehouse,
+                "direction", "ASSEMBLE", "parentProductId", parent, "workQty", 37))
                 .path("success").asBoolean()).isTrue();
 
         JsonNode blocked = del("/masters/products/" + parent + "/bom");
-        assertThat(blocked.path("success").asBoolean())
-                .as("‼️재고가 남았는데 풀리면 그 재고를 되돌릴 길이 없어진다: %s", blocked).isFalse();
+        assertThat(blocked.path("success").asBoolean()).as("조립 재고를 되돌릴 길이 없어진다: %s", blocked).isFalse();
         assertThat(blocked.path("error").path("code").asText()).isEqualTo("BOM_STOCK_REMAINS");
-        assertThat(blocked.path("error").path("message").asText())
-                .as("‼️남은 수량이 문구에 없으면 담당자가 무엇을 해야 할지 모른다")
-                .contains("120");
-
-        // 세트 표시와 구성은 그대로 남아 있어야 한다 — 막혔는데 일부만 지워지면 더 나쁘다.
+        assertThat(blocked.path("error").path("message").asText()).contains("37");
         assertThat(get("/masters/products/" + parent).path("data").path("set").asBoolean()).isTrue();
-        assertThat(get("/masters/products/" + parent + "/bom").path("data").path("components").size())
-                .isEqualTo(1);
+        assertThat(get("/masters/products/" + parent + "/bom").path("data").path("components").size()).isEqualTo(1);
     }
 
     /**
-     * ★★<b>자재가 연결된 세트는 구성을 풀 수 없다</b>(발주처 2026-12-01 3-(2)).
+     * ★★<b>조립 이력이 없으면 재고가 있어도 풀린다</b>(PM 12/7 회신08).
      *
-     * <p>구성을 풀면 그 세트는 단품이 되는데, <b>회차에 걸린 자재와 공통 자재</b>가 그대로 남아
-     * 어느 상품에도 매달리지 않은 연결이 된다. 그 상태로는 자재 수불부·작업비가
-     * 무엇을 보고 세는지 알 수 없다.
-     *
-     * <p>‼️발주처가 <b>"공통 자재 포함"</b>을 콕 집었다 — 회차 자재만 보면 공통이 남는다.
+     * <p>12/7 D.CODE 0회차 — 세트 재고 -20 은 교사용 출고 음수였지 조립 재고가 아니었는데 막혔다.
+     * 조립으로 생기지 않은 재고는 해체로 되돌릴 일이 없다.
      */
     @Test
-    @DisplayName("★★자재가 연결된 세트는 구성 비우기 거부 — 공통 자재도 함께 본다")
-    void 자재_연결되면_구성못푼다() {
-        Long parent = book("HDG1" + SFX);
-        Long child = book("HDG2" + SFX);
-
+    @DisplayName("★★조립 이력 없는 세트는 재고가 있어도 구성 비우기 된다")
+    void 조립이력_없으면_재고있어도_풀린다() {
+        Long parent = book("HDXU" + SFX);
+        Long child = book("HDXV" + SFX);
         assertThat(put("/masters/products/" + parent + "/bom", Map.of(
                 "components", List.of(Map.of("childProductId", child, "ratio", 1))))
                 .path("success").asBoolean()).isTrue();
+        assertThat(post("/stock/inbound", Map.of(
+                "processedDate", "2045-03-05", "supplierClientId", supplier,
+                "destinationWarehouseId", warehouse,
+                "items", List.of(Map.of("productId", parent, "qty", 20, "unitCost", 1000))))
+                .path("success").asBoolean()).isTrue();
 
-        // 공통 자재 하나를 건다(회차 지정 없음 = 공통)
-        Long material = createId("/masters/materials", Map.of(
+        JsonNode r = del("/masters/products/" + parent + "/bom");
+        assertThat(r.path("success").asBoolean()).as("조립 이력이 없으면 막지 않는다: %s", r).isTrue();
+        assertThat(get("/masters/products/" + parent).path("data").path("set").asBoolean()).isFalse();
+    }
+
+    /**
+     * ★★<b>회차 자재가 걸리면 막고, 공통 자재만이면 풀린다</b>(발주처 2026-12-01 3-(2) · PM 12/7 회신08로 좁힘).
+     *
+     * <p>회차 자재는 회차 상품(구성 줄)이 사라지면 매달릴 곳이 없다. 공통 자재는 풀린 뒤
+     * <b>단품 직접 연결</b>로 남는다(단품 출고 때 빠지는 원래 규칙).
+     */
+    @Test
+    @DisplayName("★★회차 자재는 구성 비우기 거부 · 공통 자재만이면 풀리고 연결은 남는다")
+    void 회차자재는_막고_공통자재는_통과() {
+        Long parent = book("HDG1" + SFX);
+        Long child = book("HDG2" + SFX);
+        assertThat(put("/masters/products/" + parent + "/bom", Map.of(
+                "components", List.of(Map.of("childProductId", child, "ratio", 1))))
+                .path("success").asBoolean()).isTrue();
+        Long common = createId("/masters/materials", Map.of(
                 "code", "HDG3" + SFX, "name", "구성가드 시험 OMR", "materialType", "OMR"));
+        Long roundMat = createId("/masters/materials", Map.of(
+                "code", "HDG4" + SFX, "name", "구성가드 시험 시험지", "materialType", "EXAM_PAPER"));
         assertThat(post("/masters/products/" + parent + "/materials", Map.of(
-                "materialId", material, "qtyPerSet", 1, "perRound", false))
-                .path("success").asBoolean()).isTrue();
+                "materialId", common, "qtyPerSet", 1, "perRound", false)).path("success").asBoolean()).isTrue();
+        assertThat(post("/masters/products/" + parent + "/materials", Map.of(
+                "materialId", roundMat, "roundProductId", child, "qtyPerSet", 1)).path("success").asBoolean()).isTrue();
 
-        // ‼️재고는 0 이다 — 재고 가드가 아니라 **자재 가드**로 막혀야 한다
         JsonNode blocked = del("/masters/products/" + parent + "/bom");
-        assertThat(blocked.path("success").asBoolean())
-                .as("‼️자재가 걸린 채 풀리면 어디에도 매달리지 않은 연결이 남는다: %s", blocked)
-                .isFalse();
-        assertThat(blocked.path("error").path("code").asText())
-                .as("재고 가드와 **다른 코드**여야 한다 — 사유가 다르면 문구도 달라야 한다")
-                .isEqualTo("BOM_MATERIAL_LINKED");
-        assertThat(blocked.path("error").path("message").asText())
-                .as("공통 자재임을 알려 준다").contains("공통 자재");
+        assertThat(blocked.path("success").asBoolean()).as("회차 자재가 걸린 채 풀리면 안 된다: %s", blocked).isFalse();
+        assertThat(blocked.path("error").path("code").asText()).isEqualTo("BOM_MATERIAL_LINKED");
+        assertThat(blocked.path("error").path("message").asText()).contains("회차 자재 1건");
 
-        // 자재를 풀면 구성도 풀린다
-        JsonNode links = get("/masters/products/" + parent + "/materials");
-        long bomId = links.path("data").path("rows").get(0).path("id").asLong();
-        assertThat(del("/masters/products/" + parent + "/materials/" + bomId)
-                .path("success").asBoolean()).isTrue();
-        assertThat(del("/masters/products/" + parent + "/bom").path("success").asBoolean())
-                .as("자재를 푼 뒤에는 풀린다").isTrue();
+        // 회차 자재만 푼다 → 공통 자재가 남아도 풀린다
+        for (JsonNode row : get("/masters/products/" + parent + "/materials").path("data").path("rows")) {
+            if (row.path("roundProductId").isNumber()) {
+                assertThat(del("/masters/products/" + parent + "/materials/" + row.path("id").asLong())
+                        .path("success").asBoolean()).isTrue();
+            }
+        }
+        JsonNode ok = del("/masters/products/" + parent + "/bom");
+        assertThat(ok.path("success").asBoolean()).as("공통 자재만이면 풀린다: %s", ok).isTrue();
+        assertThat(get("/masters/products/" + parent + "/materials").path("data").path("rows").size())
+                .as("공통 자재는 단품 직접 연결로 남는다").isEqualTo(1);
     }
 }

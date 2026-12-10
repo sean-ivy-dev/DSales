@@ -321,4 +321,35 @@ class DealerOrderIntakeIntegrationTest extends IntegrationTestSupport {
         }
         return sum;
     }
+
+    /**
+     * ★★<b>정가 0 인 도서는 특약점 신청을 받지 않는다</b>(PM 확정 2026-12-04 (가)안).
+     * 매출 등록은 정가 null 만 막아 0원 매출이 조용히 생겼다(운영 2027 세트 3개 — 정가 0 · Web게시 Y).
+     */
+    @Test
+    @DisplayName("★★정가 0 도서는 신청 거부 — 0원 매출이 안 생긴다 · 안내 문구에 도서코드")
+    void 정가0_신청거부() {
+        String code = "DOZ" + SFX;
+        Map<String, Object> b = new HashMap<>();
+        b.put("code", code);
+        b.put("name", "정가없는세트");
+        b.put("contentType", "SELF");
+        b.put("price", 0);
+        b.put("supplyRate", 70);
+        b.put("catCode", "D2092A01");
+        b.put("catName", "특약점검증");
+        b.put("salesDivision", "교재");
+        b.put("webVisible", true);
+        createId("/masters/products", b);
+
+        Map<String, Object> req = new HashMap<>();
+        req.put("partnerCode", PARTNER_CODE);
+        req.put("orderDate", DATE);
+        req.put("items", List.of(Map.of("productCode", code, "qty", 1)));
+        JsonNode r = postAsDealerSite("/dealer-site/orders", req, DEALER_SITE_KEY);
+
+        assertThat(r.path("success").asBoolean()).as("정가 0 이면 0원 매출이 생긴다: %s", r).isFalse();
+        assertThat(r.path("error").path("code").asText()).isEqualTo("INVALID_INPUT");
+        assertThat(r.path("error").path("message").asText()).contains("정가").contains(code);
+    }
 }
