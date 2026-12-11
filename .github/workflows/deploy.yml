@@ -4,6 +4,17 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    # ‼️**어디에 올릴지 고르게 한다.** 전에는 손으로 누르면 **시험과 운영에 동시에** 올라갔다
+    #   (운영 잡 조건이 "손으로 눌렀고 스위치가 켜져 있으면"이고, 그 스위치가 켜져 있다).
+    #   그래서 「시험에만 올리고 싶다」가 **불가능**했다 — 가지 하나를 시험에서 확인하려다
+    #   **운영까지 바뀐다.**
+    inputs:
+      target:
+        description: "올릴 곳 — test(시험만) · prod(운영 포함)"
+        type: choice
+        default: test
+        options: [test, prod]
+        required: true
 
 env:
   AWS_REGION: ap-northeast-2
@@ -53,6 +64,8 @@ jobs:
   # 2) 이미지 빌드 → ECR push → EC2 배포
   build-deploy:
     needs: test
+    # ★시험은 **조건을 두지 않는다**(전과 같다 — push 든 손으로 누르든 올라간다).
+    #   ‼️항상 참인 조건을 적어 두면 나중에 방아쇠가 늘 때 **조용히 건너뛴다.**
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -259,7 +272,11 @@ jobs:
   #   ‼️**누르기 전에 PM 에게 「무엇을·언제」 알리고 답을 받은 뒤** 누른다.
   deploy-prod:
     needs: test
-    if: github.event_name == 'workflow_dispatch' && vars.PROD_DEPLOY_ENABLED == 'true'
+    # ‼️**target 을 prod 로 고른 경우에만** 운영에 올린다.
+    #   전에는 이 줄에 target 조건이 없어서, 시험만 올리려 눌러도 운영까지 갔다.
+    if: github.event_name == 'workflow_dispatch'
+      && inputs.target == 'prod'
+      && vars.PROD_DEPLOY_ENABLED == 'true'
     runs-on: [self-hosted, dssales-prod]
     env:
       REGISTRY: 902734531372.dkr.ecr.ap-northeast-2.amazonaws.com
