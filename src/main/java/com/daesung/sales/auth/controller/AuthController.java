@@ -3,6 +3,7 @@ package com.daesung.sales.auth.controller;
 import com.daesung.sales.auth.config.JwtProperties;
 import com.daesung.sales.auth.dto.AuthDtos.LoginRequest;
 import com.daesung.sales.auth.dto.AuthDtos.PasswordChangeRequest;
+import com.daesung.sales.auth.dto.AuthDtos.PasswordSyncRequest;
 import com.daesung.sales.auth.dto.AuthDtos.PasswordResetRequest;
 import com.daesung.sales.auth.dto.AuthDtos.RefreshRequest;
 import com.daesung.sales.auth.dto.AuthDtos.TokenResponse;
@@ -109,6 +110,26 @@ public class AuthController {
     @PutMapping("/me/password")
     public ApiResponse<Void> changeMyPassword(@Valid @RequestBody PasswordChangeRequest req, Principal principal) {
         authService.changeOwnPassword(principal.getName(), req.currentPassword(), req.newPassword());
+        return ApiResponse.success(null);
+    }
+
+    @Operation(summary = "★비밀번호 맞추기(로그인 없이)", description = """
+            ‼️**DSRE 쪽 비밀번호와 서버 쪽 비밀번호를 같게** 만드는 길.
+
+            ★왜 로그인 없이인가 — **비밀번호가 안 맞아 로그인이 안 되는 상황**을 푸는 길이다.
+            로그인을 요구하면 영원히 맞출 수 없다. 대신 **지금 비밀번호를 알아야** 바꿀 수 있다.
+
+            ‼️**「발송」 역할 계정에서만** 열린다. 다른 계정은 **아이디가 있는지조차 알려 주지 않고**
+            같은 문구로 거절한다.
+
+            ‼️**잠그지 않고 늦춘다** — 틀릴수록 다음 시도까지 기다리게 한다.
+            공용 계정이라 잠그면 **한 분의 실수로 연구소 전체 발송이 멈춘다**.
+
+            ★맞춘 뒤 그 계정의 다른 세션은 모두 끊긴다(각 PC 는 새 비밀번호로 저절로 다시 로그인).
+            """)
+    @PostMapping("/sync-password")
+    public ApiResponse<Void> syncPassword(@Valid @RequestBody PasswordSyncRequest req) {
+        authService.syncPassword(req.username(), req.currentPassword(), req.newPassword());
         return ApiResponse.success(null);
     }
 

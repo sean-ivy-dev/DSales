@@ -31,6 +31,7 @@ public class AuthService {
     private final RefreshTokenStore refreshTokenStore;
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
+    private final SyncAttemptThrottle throttle;
 
     /** 최초 관리자 부트스트랩. 사용자가 하나도 없을 때만 허용(이후 400). */
     @Transactional
@@ -179,6 +180,63 @@ public class AuthService {
             user.activate();
         }
         return toUserResponse(user);
+    }
+
+    /**
+     * ‼️<b>로그인 없이 비밀번호를 맞춘다</b> — DSRE 쪽과 서버 쪽을 같게 만드는 길.
+     *
+     * <p>★왜 로그인 없이인가 — <b>비밀번호가 안 맞아 로그인이 안 되는 상황</b>을 푸는 길이다.
+     * 로그인을 요구하면 영원히 맞출 수 없다. 대신 <b>지금 비밀번호를 알아야</b> 바꿀 수 있어서
+     * 확인 수준은 로그인과 같다.
+     *
+     * <p>‼️<b>「발송」 역할 계정에서만 열린다</b>(PM 지시 2026-12-08
+     * "비밀번호 교체 경로는 예약 역할 계정에서만 열어 주세요").
+     * 다른 역할이면 <b>아이디가 있는지조차 알려 주지 않는다</b> — 같은 문구로 거절한다.
+     *
+     * <p>‼️<b>잠그지 않고 늦춘다</b>({@link SyncAttemptThrottle}) — 공용 계정이라
+     * 잠그면 한 분의 실수로 연구소 전체 발송이 멈춘다.
+     *
+     * <p>★맞춘 뒤 그 사용자의 refresh 를 모두 폐기한다 — 비밀번호가 바뀌었는데 예전 세션이
+     * 살아 있으면 맞춘 의미가 없다. 각 PC 는 새 비밀번호로 저절로 다시 로그인한다.
+     */
+    @Transactional
+    public void syncPassword(String username, String currentPassword, String newPassword) {
+        String id = (username == null) ? "" : username.trim();
+
+        long wait = throttle.waitMillisFor(id);
+        if (wait > 0) {
+            sleep(wait);
+        }
+
+        AppUser user = userRepository.findByUsername(id).orElse(null);
+
+        // ‼️아래 세 경우를 **같은 문구**로 거절한다 — 아이디가 있는지, 역할이 무엇인지,
+        //   비밀번호가 틀렸는지를 바깥에서 가려낼 수 없게 한다.
+        boolean ok = user != null
+                && user.getRole() == Role.SEND
+                && user.isActive()
+                && passwordEncoder.matches(currentPassword, user.getPassword());
+        if (!ok) {
+            throttle.fail(id);
+            throw new BusinessException(ErrorCode.UNAUTHORIZED,
+                    "아이디 또는 지금 비밀번호가 맞지 않습니다.");
+        }
+
+        user.changePassword(passwordEncoder.encode(newPassword));
+        refreshTokenStore.revokeAllByUser(user.getId());
+        throttle.success(id);
+    }
+
+    /**
+     * 기다리기. ‼️끼어들림(interrupt)을 삼키지 않는다 — 삼키면 서버를 내릴 때
+     * 이 스레드가 남는다.
+     */
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**

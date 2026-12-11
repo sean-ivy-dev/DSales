@@ -54,7 +54,11 @@ public class SecurityConfig {
                                 //   재로그인 쿠키(14일)가 남는다(공용 PC 세션 인계).
                                 //   남이 호출해도 그 사람을 로그아웃시킬 뿐, 권한이 올라가지 않는다.
                                 "/api/v1/auth/logout",
-                                "/api/v1/auth/bootstrap-admin").permitAll()
+                                "/api/v1/auth/bootstrap-admin",
+                                // ‼️비밀번호가 안 맞아 **로그인이 안 되는 상황**을 푸는 길이라
+                                //   인증 뒤에 둘 수 없다. 대신 지금 비밀번호를 알아야 하고,
+                                //   「발송」 역할 계정에서만 동작하며, 틀릴수록 늦어진다.
+                                "/api/v1/auth/sync-password").permitAll()
                         .requestMatchers("/actuator/health").permitAll()
                         // ★특약점 사이트 서버 전용 경로 — 인가를 **전용 키 필터**가 한다
                         //   (DealerSiteKeyFilter). 키가 없거나 틀리면 그 필터가 401 로 끊으므로
