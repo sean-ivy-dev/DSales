@@ -2,6 +2,7 @@ package com.daesung.sales.common.mail;
 
 import com.daesung.sales.common.exception.BusinessException;
 import com.daesung.sales.common.exception.ErrorCode;
+import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import java.io.UnsupportedEncodingException;
@@ -70,6 +71,24 @@ public class MailService {
      */
     public MailResult send(String to1, String to2, String subject, String body,
                            List<MailAttachment> attachments, boolean ccSelf) {
+        return send(to1, to2, subject, body, attachments, ccSelf, null);
+    }
+
+    /**
+     * ‼️<b>보내는 사람 주소를 지정해 보내는 길 — 예약발송이 쓴다.</b>
+     *
+     * <p>★왜 필요한가 — 지금까지 담당자 PC 가 직접 보낼 때는 <b>담당자가 화면에 적은
+     * 주소가 그대로 「보낸 사람」</b>이었다. 서버가 보내게 되면서 설정값 하나로 고정하면
+     * <b>받는 쪽에 보이는 주소가 달라지고, 답장이 담당자에게 가지 않는다.</b>
+     * 그래서 화면에서 받은 주소를 그대로 「보낸 사람」으로 쓴다.
+     *
+     * <p>‼️그 주소로 보낼 수 있어야 한다(메일 서비스에 등록된 주소·도메인). 지금 설치본이
+     * 그 주소로 보내 왔으므로 같은 계정이면 그대로 된다. 안 되면 실패 사유에 그대로 남는다.
+     *
+     * @param fromOverride 보낸 사람 주소. {@code null}·빈 값이면 설정값을 쓴다
+     */
+    public MailResult send(String to1, String to2, String subject, String body,
+                           List<MailAttachment> attachments, boolean ccSelf, String fromOverride) {
         String primary = blankToNull(to1);
         if (primary == null) {
             // ★"이메일이 없다"는 실패와 다르다. 거래처 마스터에 주소가 안 채워진 것이고,
@@ -90,7 +109,7 @@ public class MailService {
         try {
             MimeMessage message = sender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, StandardCharsets.UTF_8.name());
-            helper.setFrom(from());
+            helper.setFrom(from(fromOverride));
             helper.setTo(primary);
             String secondary = blankToNull(to2);
             if (secondary != null) {
@@ -119,7 +138,18 @@ public class MailService {
         }
     }
 
-    private InternetAddress from() throws UnsupportedEncodingException {
+    /**
+     * 보낸 사람 주소. <b>지정된 값이 있으면 그것을 쓰고</b>, 없으면 설정값을 쓴다.
+     *
+     * <p>‼️지정된 주소를 쓸 때는 <b>표시 이름을 붙이지 않는다</b> — 설정값의 이름
+     * (예: 회사명)을 남의 주소에 붙이면 받는 쪽에 <b>엉뚱한 이름으로</b> 보인다.
+     */
+    private InternetAddress from(String override)
+            throws UnsupportedEncodingException, AddressException {
+        String addr = (override == null || override.isBlank()) ? props.from() : override.trim();
+        if (!addr.equals(props.from())) {
+            return new InternetAddress(addr);
+        }
         String name = (props.fromName() == null || props.fromName().isBlank())
                 ? props.from() : props.fromName();
         return new InternetAddress(props.from(), name, StandardCharsets.UTF_8.name());

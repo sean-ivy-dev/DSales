@@ -140,8 +140,12 @@ public class SendReservationStep {
             rateLimiter.acquire(kind);
 
             if (p.email()) {
+                // ‼️담당자가 화면에 적은 주소를 **그대로 「보낸 사람」으로** 쓴다.
+                //   서버 설정값으로 고정하면 받는 쪽에 보이는 주소가 달라지고
+                //   **답장이 담당자에게 가지 않는다**(지금 PC 발송과 달라진다).
                 MailService.MailResult res = mailService.send(
-                        t.getRecipient(), null, p.subject(), p.body(), p.attachments(), false);
+                        t.getRecipient(), null, p.subject(), p.body(), p.attachments(),
+                        false, p.sender());
                 if (res.sent()) {
                     return null;
                 }
