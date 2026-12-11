@@ -240,6 +240,15 @@ public class DealerOrderService {
             Product product = productRepository.findByCode(i.productCode())
                     .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_INPUT,
                             "도서를 찾을 수 없습니다: " + i.productCode()));
+            // ‼️**정가가 0(또는 없음)인 도서는 신청을 받지 않는다**(PM 확정 2026-12-04 (가)안).
+            //   매출 등록은 정가 null 만 막아 **0원 매출이 조용히 생겼다**(운영 2027 세트 3개 — 정가 0 · Web게시 Y).
+            //   특약점 신청은 금액을 서버가 정하므로 여기서 막는다. 담당자가 금액을 직접 넣는
+            //   매출 등록(기타매출 등)은 그대로 둔다 — 그쪽은 정가 0 이 정상인 상품이 있다.
+            if (product.getPrice() == null || product.getPrice() <= 0) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT,
+                        "정가가 정해지지 않은 상품이라 신청할 수 없습니다 — " + product.getCode() + " "
+                                + product.getName() + ". 본사 담당자에게 문의해 주세요.");
+            }
             items.add(new SalesEntryRequest.Item(
                     product.getId(), ShipmentType.NORMAL_SHIP,
                     null, null, null,          // 정가·공급률·할인액 — 서버가 정한다
