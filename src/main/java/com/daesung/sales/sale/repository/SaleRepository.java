@@ -91,14 +91,21 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
      * <p>행 순서는 rollup 조립용으로 catCode·code 오름차순이고, <b>대분류 순서는 서비스에서 정한다</b> —
      * 대분류를 SQL로 정렬하면 enum 이름 알파벳순(ETC, ETC_EXAM, MOCK_EXAM…)이 되어
      * 화면 순서(모의고사·교재·기타고사·특강·기타)와 어긋난다.
+     *
+     * <p>‼️<b>반품은 빼서 더한다</b>(2026-12-11 박희원 과장님 11월 대조 — 46개 상품이 반품의 2배만큼 많았다).
+     * 반품은 원장에 <b>양수</b>로 저장되므로 그대로 더하면 매출에 얹힌다. 레거시 매출액정리는 반품이
+     * 음수라 합이 순매출이다 — 같은 결과가 되게 반품만 부호를 바꾼다. 레거시에서 양수로 적힌 반품
+     * (반품을 되돌린 줄, 원장에 음수로 들어옴)도 이 규칙으로 레거시와 같아진다.
      */
     @Query("""
             select d.majorCategory as majorCategory,
                    p.catCode as catCode, p.catName as catName,
                    p.code as bookCode, p.name as bookName,
-                   sum(s.qty) as qty,
-                   sum(coalesce(s.supplyAmount, 0)) as amount,
-                   sum(coalesce(s.tax, 0)) as tax
+                   sum(case when s.salesCategory = com.daesung.sales.salestype.entity.SalesCategory.RETURN then -s.qty else s.qty end) as qty,
+                   sum(case when s.salesCategory = com.daesung.sales.salestype.entity.SalesCategory.RETURN then -coalesce(s.supplyAmount, 0)
+                            else coalesce(s.supplyAmount, 0) end) as amount,
+                   sum(case when s.salesCategory = com.daesung.sales.salestype.entity.SalesCategory.RETURN then -coalesce(s.tax, 0)
+                            else coalesce(s.tax, 0) end) as tax
             from Sale s join s.product p
               left join SalesDivision d on d.code = p.salesDivision
             where s.canceled = false
@@ -2135,7 +2142,8 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
      * {@code canceled} 로 표시하므로 조건으로 뺀다(같은 결과다).
      */
     @Query("""
-            select s.schoolCode as schoolCode, b.grade as grade, sum(s.qty) as qty
+            select s.schoolCode as schoolCode, b.grade as grade,
+                   sum(case when s.salesCategory = com.daesung.sales.salestype.entity.SalesCategory.RETURN then -s.qty else s.qty end) as qty
               from Sale s join s.product b
              where s.canceled = false and s.deletedAt is null
                and s.salesDate between :from and :to

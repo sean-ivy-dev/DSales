@@ -167,9 +167,10 @@ class SalesReportIntegrationTest extends IntegrationTestSupport {
         String range = "/sales/statement?fromDate=2026-06-01&toDate=2026-06-30";
 
         // 시드: 매출 39(10+20+5+4) · 교사용 3 · 반품 2
-        assertThat(grandQty(range)).as("전체").isEqualTo(39 + 3 + 2);
+        // ‼️반품은 **뺀다**(2026-12-11 박희원 과장님 11월 대조). 예전 기대값 39+3+2 는 반품을 더하던 결함을 그대로 적은 것이었다.
+        assertThat(grandQty(range)).as("전체").isEqualTo(39 + 3 - 2);
         assertThat(grandQty(range + "&kind=SALE")).isEqualTo(39);
-        assertThat(grandQty(range + "&kind=RETURN")).isEqualTo(2);
+        assertThat(grandQty(range + "&kind=RETURN")).as("반품만 = 음수(레거시와 같은 모양)").isEqualTo(-2);
         assertThat(grandQty(range + "&kind=TEACHER_USE")).as("교사용만").isEqualTo(3);
         // ‼️증정용은 교사용과 같은 회계구분(무상)이다. 회계구분으로만 걸렀다면 3이 나왔을 것 —
         //   정본 15p가 둘을 나눠 보라고 한 이유가 이것이다.
